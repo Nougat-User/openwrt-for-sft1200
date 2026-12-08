@@ -9,9 +9,9 @@
  * offload. It has no IPv6 support.
  *
  * Wifi interfaces bridged with switch ports are handled too. The engine
- * can't reach the radio, so frames for wifi clients go to the CPU as
- * bridge traffic and frames from them are handed to the engine by an
- * ingress hook.
+ * can't reach the radio, so frames for wifi clients go to the CPU and are
+ * sent straight to the radio by an ingress hook on the conduit, and frames
+ * from them are handed to the engine by an ingress hook on the radio.
  */
 
 #include <linux/bitfield.h>
@@ -204,6 +204,18 @@ struct hnat_wifi_out {
 	struct rcu_head rcu;
 };
 
+/* a wifi client that the engine sends frames to through the CPU */
+struct hnat_wifi_in {
+	struct hlist_node node;
+	u8 mac[ETH_ALEN];
+	u8 engine_smac[ETH_ALEN];
+	u8 smac[ETH_ALEN];
+	u16 vid;
+	int ifindex;
+	unsigned int refs;
+	struct rcu_head rcu;
+};
+
 struct hnat_wifi_hook {
 	struct nf_hook_ops ops;
 	int ifindex;
@@ -233,7 +245,9 @@ struct hnat_flow {
 	bool pppoe;
 	u16 pppoe_sid;
 	bool lan_to_host;
+	int wifi_ifindex;
 	struct hnat_wifi_out *wout;
+	struct hnat_wifi_in *win;
 	bool in_hw;
 	u16 napt;
 	unsigned long hw_since;
@@ -286,9 +300,15 @@ struct sf19a2890_hnat {
 
 	struct hnat_wifi_hook wifi[HNAT_WIFI_NUM];
 	DECLARE_HASHTABLE(wifi_out, 8);
+	DECLARE_HASHTABLE(wifi_in, 6);
+	unsigned int nwifi_in;
+	struct nf_hook_ops conduit_ops;
+	bool conduit_hooked;
 	spinlock_t wifi_lock;
 	struct notifier_block netdev_nb;
 	unsigned long wifi_tx;
+	unsigned long wifi_rx;
+	unsigned long wifi_rx_drop;
 };
 
 static int hnat_tb_wait(struct sf19a2890_hnat *h)
@@ -1324,11 +1344,192 @@ static unsigned int hnat_wifi_ingress(void *priv, struct sk_buff *skb,
 	return NF_ACCEPT;
 }
 
+static u32 hnat_mac_hash(const u8 *mac)
+{
+	return jhash(mac, ETH_ALEN, 0);
+}
+
+/*
+ * The engine hands frames for wifi clients to the CPU tagged with the
+ * bridge VLAN of a switch port. The DSA tagger only maps that VLAN back
+ * to a port that is forwarding, so without a cable in a LAN port they
+ * would be dropped. Send them to the radio directly instead, which also
+ * skips the tagger and the bridge.
+ */
+static unsigned int hnat_conduit_ingress(void *priv, struct sk_buff *skb,
+					 const struct nf_hook_state *state)
+{
+	struct sf19a2890_hnat *h = priv;
+	struct hnat_wifi_in *w;
+	struct net_device *dev;
+	struct ethhdr *eth;
+	bool hwtag;
+	u16 vid;
+
+	if (!READ_ONCE(h->nwifi_in) || !skb_mac_header_was_set(skb))
+		return NF_ACCEPT;
+
+	eth = eth_hdr(skb);
+	if (!(eth->h_source[0] & 0x02))
+		return NF_ACCEPT;
+
+	hwtag = skb_vlan_tag_present(skb);
+	if (hwtag) {
+		vid = skb_vlan_tag_get_id(skb);
+	} else {
+		if (eth->h_proto != htons(ETH_P_8021Q) ||
+		    !pskb_may_pull(skb, VLAN_HLEN))
+			return NF_ACCEPT;
+		eth = eth_hdr(skb);
+		vid = ntohs(((struct vlan_hdr *)skb->data)->h_vlan_TCI) &
+		      VLAN_VID_MASK;
+	}
+
+	hash_for_each_possible_rcu(h->wifi_in, w, node,
+				   hnat_mac_hash(eth->h_dest)) {
+		if (w->vid != vid || !ether_addr_equal(w->mac, eth->h_dest) ||
+		    !ether_addr_equal(w->engine_smac, eth->h_source))
+			continue;
+
+		dev = dev_get_by_index_rcu(dev_net(skb->dev), w->ifindex);
+		if (!dev || !netif_running(dev))
+			return NF_ACCEPT;
+
+		__skb_push(skb, skb->data - skb_mac_header(skb));
+		if (hwtag) {
+			__vlan_hwaccel_clear_tag(skb);
+		} else {
+			if (skb_ensure_writable(skb, VLAN_ETH_HLEN)) {
+				kfree_skb(skb);
+				return NF_STOLEN;
+			}
+			skb_postpull_rcsum(skb, skb->data + 2 * ETH_ALEN,
+					   VLAN_HLEN);
+			memmove(skb->data + VLAN_HLEN, skb->data, 2 * ETH_ALEN);
+			__skb_pull(skb, VLAN_HLEN);
+		}
+		skb_reset_mac_header(skb);
+		skb_set_network_header(skb, ETH_HLEN);
+		skb_reset_mac_len(skb);
+
+		eth = eth_hdr(skb);
+		ether_addr_copy(eth->h_source, w->smac);
+		skb->protocol = eth->h_proto;
+		skb->dev = dev;
+		h->wifi_rx++;
+		if (dev_queue_xmit(skb) != NET_XMIT_SUCCESS)
+			h->wifi_rx_drop++;
+		return NF_STOLEN;
+	}
+
+	return NF_ACCEPT;
+}
+
+static int hnat_conduit_hook_get(struct sf19a2890_hnat *h)
+{
+	int ret;
+
+	if (h->conduit_hooked)
+		return 0;
+	if (!h->ndev)
+		return -ENODEV;
+
+	h->conduit_ops = (struct nf_hook_ops) {
+		.hook = hnat_conduit_ingress,
+		.pf = NFPROTO_NETDEV,
+		.hooknum = NF_NETDEV_INGRESS,
+		.priority = NF_IP_PRI_FILTER - 1,
+		.dev = h->ndev,
+		.priv = h,
+	};
+	ret = nf_register_net_hook(dev_net(h->ndev), &h->conduit_ops);
+	if (!ret)
+		h->conduit_hooked = true;
+
+	return ret;
+}
+
+static void hnat_conduit_hook_put(struct sf19a2890_hnat *h)
+{
+	if (!h->conduit_hooked)
+		return;
+
+	nf_unregister_net_hook(dev_net(h->conduit_ops.dev), &h->conduit_ops);
+	h->conduit_hooked = false;
+}
+
+static void hnat_wifi_in_add(struct sf19a2890_hnat *h, struct hnat_flow *fl)
+{
+	struct hnat_wifi_in *w;
+	u32 key = hnat_mac_hash(fl->lan_mac);
+
+	if (fl->win || hnat_conduit_hook_get(h))
+		return;
+
+	spin_lock_bh(&h->wifi_lock);
+	hash_for_each_possible(h->wifi_in, w, node, key) {
+		if (w->vid == fl->lan_vid && w->ifindex == fl->wifi_ifindex &&
+		    ether_addr_equal(w->mac, fl->lan_mac) &&
+		    ether_addr_equal(w->smac, fl->lan_smac)) {
+			w->refs++;
+			fl->win = w;
+			break;
+		}
+	}
+	spin_unlock_bh(&h->wifi_lock);
+	if (fl->win)
+		return;
+
+	w = kzalloc(sizeof(*w), GFP_KERNEL);
+	if (!w)
+		return;
+
+	ether_addr_copy(w->mac, fl->lan_mac);
+	ether_addr_copy(w->smac, fl->lan_smac);
+	ether_addr_copy(w->engine_smac, fl->lan_smac);
+	w->engine_smac[0] |= 0x02;
+	w->vid = fl->lan_vid;
+	w->ifindex = fl->wifi_ifindex;
+	w->refs = 1;
+
+	spin_lock_bh(&h->wifi_lock);
+	hash_add_rcu(h->wifi_in, &w->node, key);
+	h->nwifi_in++;
+	spin_unlock_bh(&h->wifi_lock);
+
+	fl->win = w;
+}
+
+static void hnat_wifi_in_del(struct sf19a2890_hnat *h, struct hnat_flow *fl)
+{
+	struct hnat_wifi_in *w = fl->win;
+
+	if (!w)
+		return;
+	fl->win = NULL;
+
+	spin_lock_bh(&h->wifi_lock);
+	if (--w->refs) {
+		spin_unlock_bh(&h->wifi_lock);
+		return;
+	}
+	hash_del_rcu(&w->node);
+	h->nwifi_in--;
+	spin_unlock_bh(&h->wifi_lock);
+
+	kfree_rcu(w, rcu);
+}
+
 static void hnat_wifi_out_add(struct sf19a2890_hnat *h, struct hnat_flow *fl)
 {
 	struct hnat_wifi_out *w;
 
-	if (!fl->lan_to_host || fl->wout)
+	if (!fl->lan_to_host)
+		return;
+
+	hnat_wifi_in_add(h, fl);
+
+	if (fl->wout)
 		return;
 
 	w = kzalloc(sizeof(*w), GFP_KERNEL);
@@ -1353,6 +1554,8 @@ static void hnat_wifi_out_add(struct sf19a2890_hnat *h, struct hnat_flow *fl)
 
 static void hnat_wifi_out_del(struct sf19a2890_hnat *h, struct hnat_flow *fl)
 {
+	hnat_wifi_in_del(h, fl);
+
 	if (!fl->wout)
 		return;
 
@@ -1421,6 +1624,8 @@ static int hnat_netdev_event(struct notifier_block *nb, unsigned long event,
 	for (i = 0; i < HNAT_WIFI_NUM; i++)
 		if (h->wifi[i].ifindex && h->wifi[i].ops.dev == dev)
 			hnat_wifi_hook_put(h, i);
+	if (h->conduit_hooked && h->conduit_ops.dev == dev)
+		hnat_conduit_hook_put(h);
 	mutex_unlock(&h->lock);
 
 	return NOTIFY_DONE;
@@ -1692,6 +1897,8 @@ static int hnat_cls_replace(struct sf19a2890_hnat *h,
 	fl->lan_net = r.lan_net;
 	fl->lan_plen = r.lan_plen;
 	fl->wan_plen = r.wan_plen;
+	if (r.lan_to_host)
+		fl->wifi_ifindex = r.wifi_ifindex;
 	if (r.dir == DIR_OUT) {
 		ether_addr_copy(fl->remote_mac, r.eth);
 		ether_addr_copy(fl->wan_smac, r.eth + ETH_ALEN);
@@ -1870,6 +2077,9 @@ static int hnat_debugfs_show(struct seq_file *m, void *v)
 	seq_printf(m, "in hw:    %u\n", h->nhw);
 	seq_printf(m, "pppoe:    %u\n", pppoe);
 	seq_printf(m, "wifi tx:  %lu\n", h->wifi_tx);
+	seq_printf(m, "wifi rx:  %lu\n", h->wifi_rx);
+	seq_printf(m, "wifi rx drop: %lu\n", h->wifi_rx_drop);
+	seq_printf(m, "wifi sta: %u\n", h->nwifi_in);
 	seq_printf(m, "added:    %lu\n", h->added);
 	seq_printf(m, "failed:   %lu\n", h->failed);
 	seq_printf(m, "expired:  %lu\n", h->expired);
@@ -1910,6 +2120,7 @@ struct sf19a2890_hnat *sf19a2890_hnat_init(struct device *dev,
 	hash_init(h->flows);
 	hash_init(h->cookies);
 	hash_init(h->wifi_out);
+	hash_init(h->wifi_in);
 	spin_lock_init(&h->wifi_lock);
 	INIT_LIST_HEAD(&h->block_list);
 
@@ -1940,6 +2151,7 @@ void sf19a2890_hnat_deinit(struct sf19a2890_hnat *h)
 	for (i = 0; i < HNAT_WIFI_NUM; i++)
 		if (h->wifi[i].ifindex)
 			hnat_wifi_hook_put(h, i);
+	hnat_conduit_hook_put(h);
 	mutex_unlock(&h->lock);
 	synchronize_net();
 }
