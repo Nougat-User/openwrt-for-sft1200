@@ -737,6 +737,8 @@ dfs_pattern_detector_init(enum nl80211_dfs_regions region, u8 chain)
                   GFP_KERNEL);
     if (dpd == NULL)
         return NULL;
+    /* total_pulses and consecutive_too_short_count were left uninitialised */
+    memset(dpd, 0, sizeof(*dpd));
     dpd->region = NL80211_DFS_UNSET;
     dpd->enabled = SIWIFI_RADAR_DETECT_DISABLE;
     dpd->last_pulse_ts = 0;
@@ -768,6 +770,7 @@ static u16 siwifi_radar_get_center_freq(struct siwifi_hw *siwifi_hw, u8 chain)
 void siwifi_radar_detected(struct siwifi_hw *siwifi_hw)
 {
     struct cfg80211_chan_def chan_def;
+    struct siwifi_vif *cac_vif;
     spin_lock_bh(&siwifi_hw->cb_lock);
     if (!siwifi_chanctx_valid(siwifi_hw, siwifi_hw->cur_chanctx)) {
         spin_unlock_bh(&siwifi_hw->cb_lock);
@@ -778,8 +781,20 @@ void siwifi_radar_detected(struct siwifi_hw *siwifi_hw)
     BUG_ON(siwifi_hw->cur_chanctx >= NX_CHAN_CTXT_CNT);
 #endif
     chan_def = siwifi_hw->chanctx_table[siwifi_hw->cur_chanctx].chan_def;
-    siwifi_radar_cancel_cac(&siwifi_hw->radar);
+    cac_vif = siwifi_hw->radar.cac_vif;
+    if (!siwifi_radar_cancel_cac(&siwifi_hw->radar))
+        cac_vif = NULL;
     spin_unlock_bh(&siwifi_hw->cb_lock);
+    /*
+     * The CAC is stopped in the firmware above, but cfg80211 still has
+     * cac_started set and refuses start_ap with -EBUSY until it is told.
+     * hostapd moves to a new channel on the radar event and then fails
+     * with "Failed to set beacon parameters", leaving the AP disabled.
+     * Report the abort first, like mac80211 does.
+     */
+    if (cac_vif && cac_vif->ndev)
+        cfg80211_cac_event(cac_vif->ndev, &chan_def,
+                           NL80211_RADAR_CAC_ABORTED, GFP_KERNEL, 0);
     cfg80211_radar_event(siwifi_hw->wiphy, &chan_def, GFP_KERNEL);
 }
 static void printk_detected_pulses(struct dfs_pattern_detector *dpd)
@@ -926,7 +941,7 @@ static void siwifi_radar_cac_work(struct work_struct *ws)
     }
     ctxt = &siwifi_hw->chanctx_table[radar->cac_vif->ch_index];
     cfg80211_cac_event(radar->cac_vif->ndev, &ctxt->chan_def,
-                       NL80211_RADAR_CAC_FINISHED, GFP_KERNEL, 0);
+                       NL80211_RADAR_CAC_FINISHED, GFP_ATOMIC, 0);
  spin_unlock_bh(&siwifi_hw->cb_lock);
     siwifi_send_apm_stop_cac_req(siwifi_hw, radar->cac_vif);
  spin_lock_bh(&siwifi_hw->cb_lock);
@@ -997,21 +1012,33 @@ void siwifi_radar_start_cac(struct siwifi_radar *radar, u32 cac_time_ms,
     radar->cac_vif = vif;
     schedule_delayed_work(&radar->cac_work, msecs_to_jiffies(cac_time_ms));
 }
-void siwifi_radar_cancel_cac(struct siwifi_radar *radar)
+/*
+ * Called with cb_lock held. siwifi_radar_cac_work() takes cb_lock too, so the
+ * lock is dropped while waiting for it: waiting with it held deadlocks when the
+ * CAC timer fires at the same time (and must not sleep under a spinlock).
+ * Returns true if a CAC that had not finished yet was stopped.
+ */
+bool siwifi_radar_cancel_cac(struct siwifi_radar *radar)
 {
     struct siwifi_hw *siwifi_hw = container_of(radar, struct siwifi_hw, radar);
+    bool pending;
     if (radar->cac_vif == NULL) {
-        return;
+        return false;
     }
-    if (cancel_delayed_work_sync(&radar->cac_work)) {
-        struct siwifi_chanctx *ctxt;
-        ctxt = &siwifi_hw->chanctx_table[radar->cac_vif->ch_index];
-  spin_unlock_bh(&siwifi_hw->cb_lock);
-        siwifi_send_apm_stop_cac_req(siwifi_hw, radar->cac_vif);
-  spin_lock_bh(&siwifi_hw->cb_lock);
-        siwifi_chanctx_unlink(radar->cac_vif);
+    spin_unlock_bh(&siwifi_hw->cb_lock);
+    pending = cancel_delayed_work_sync(&radar->cac_work);
+    spin_lock_bh(&siwifi_hw->cb_lock);
+    /* the work may have run meanwhile: it stops the CAC and clears cac_vif */
+    if (!pending || radar->cac_vif == NULL) {
+        radar->cac_vif = NULL;
+        return false;
     }
+    spin_unlock_bh(&siwifi_hw->cb_lock);
+    siwifi_send_apm_stop_cac_req(siwifi_hw, radar->cac_vif);
+    spin_lock_bh(&siwifi_hw->cb_lock);
+    siwifi_chanctx_unlink(radar->cac_vif);
     radar->cac_vif = NULL;
+    return true;
 }
 void siwifi_radar_detection_enable_on_cur_channel(struct siwifi_hw *siwifi_hw)
 {

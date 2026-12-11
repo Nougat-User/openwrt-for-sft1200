@@ -57,4 +57,5 @@ struct wiphy;
 int siwifi_handle_dynparams(struct siwifi_hw *siwifi_hw, struct wiphy *wiphy);
 void siwifi_enable_wapi(struct siwifi_hw *siwifi_hw);
 void siwifi_enable_mfp(struct siwifi_hw *siwifi_hw);
+extern bool siwifi_dyn_edca;
 #endif

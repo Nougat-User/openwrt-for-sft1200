@@ -268,6 +268,7 @@ struct siwifi_sta_stats {
     u64 tx_bytes;
     u64 rx_bytes;
     u32 tx_failed;
+    u32 tx_retries;
     u32 rx_dropped;
     u32 tx_dropped;
     u8 short_gi;

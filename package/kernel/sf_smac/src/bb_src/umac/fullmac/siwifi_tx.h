@@ -46,6 +46,7 @@ struct siwifi_amsdu_txhdr {
     dma_addr_t dma_addr;
     struct sk_buff *skb;
     u16 pad;
+    u8 align;
 };
 struct siwifi_amsdu {
     struct list_head hdrs;

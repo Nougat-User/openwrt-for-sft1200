@@ -593,6 +593,7 @@ static int siwifi_check_vif_channel_same(struct siwifi_vif *vif, u8 ch_idx,
         if (ctxt2->chan_def.chan == NULL || chandef_sta->chan == NULL) {
             continue;
         }
+
         if (ctxt2->chan_def.width != chandef_sta->width) {
             continue;
         }
@@ -2920,6 +2921,7 @@ tag:
   sinfo->tx_bytes = found_sta->stats.tx_bytes;
   sinfo->tx_packets = found_sta->stats.tx_packets;
   sinfo->tx_failed = found_sta->stats.tx_failed;
+  sinfo->tx_retries = found_sta->stats.tx_retries;
   if (SIWIFI_VIF_TYPE(siwifi_vif) == NL80211_IFTYPE_AP || SIWIFI_VIF_TYPE(siwifi_vif) == NL80211_IFTYPE_STATION){
    u32 rate_cfg = found_sta->stats.last_tx_rate_config;
    if (!rate_cfg) {
@@ -2980,6 +2982,7 @@ tag:
   BIT(NL80211_STA_INFO_TX_BYTES64) |
   BIT(NL80211_STA_INFO_TX_PACKETS) |
   BIT(NL80211_STA_INFO_TX_FAILED) |
+  BIT(NL80211_STA_INFO_TX_RETRIES) |
   BIT(NL80211_STA_INFO_TX_BITRATE) |
   BIT(NL80211_STA_INFO_RX_BITRATE) |
   BIT(NL80211_STA_INFO_EXPECTED_THROUGHPUT) |
@@ -3073,7 +3076,7 @@ static int siwifi_cfg80211_get_station(struct wiphy *wiphy, struct net_device *d
         struct siwifi_sta *sta;
         spin_lock_bh(&siwifi_hw->cb_lock);
         list_for_each_entry(sta, &siwifi_vif->ap.sta_list, list) {
-            if (sta->valid || ether_addr_equal(sta->mac_addr, mac)){
+            if (sta->valid && ether_addr_equal(sta->mac_addr, mac)){
                 found_sta = sta;
                 break;
             }
@@ -3975,7 +3978,7 @@ int siwifi_cfg80211_init(struct siwifi_plat *siwifi_plat, void **platform_data)
     siwifi_hw->tx_ctrl = 0;
     siwifi_hw->rx_ctrl = 0;
     siwifi_hw->debug_get_survey = 0;
-    siwifi_hw->disable_wmm_edca = 0;
+    siwifi_hw->disable_wmm_edca = !siwifi_dyn_edca;
     siwifi_hw->disable_cca_channel_switch = 1;
     siwifi_hw->amsdu_threshold = AMSDU_THRESHOLD_M;
     siwifi_hw->wmm_edca_interval = EDCA_CHECK_INTERVAL;
