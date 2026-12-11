@@ -4,25 +4,25 @@
 
 ## Download
 
-Release `v6-sft1200-25.12`. The images in `images/` were built from the commit
-the tag is based on (`git rev-parse v6-sft1200-25.12^`); the tagged commit
+Release `v7-sft1200-25.12`. The images in `images/` were built from the commit
+the tag is based on (`git rev-parse v7-sft1200-25.12^`); the tagged commit
 itself only adds the images and this documentation. Both images and the build
 provenance are in `images/`; the release page points at the same tag:
 
-https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v6-sft1200-25.12
+https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v7-sft1200-25.12
 
 - sysupgrade.tar (from a running OpenWrt):
-  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v6-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
+  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
 - factory.img (U-Boot recovery only):
-  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v6-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
+  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
 - checksums and provenance:
-  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v6-sft1200-25.12/images/SHA256SUMS
+  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v7-sft1200-25.12/images/SHA256SUMS
   (`*.manifest`, `config.buildinfo`, `feeds.buildinfo`, `version.buildinfo`
   are published next to the images)
 
 For a frozen link that never moves even if the tag is ever re-pointed, swap
-`tag/v6-sft1200-25.12` for `commit/<sha>`, using the full SHA that
-`git rev-parse v6-sft1200-25.12` prints: `raw/commit/<sha>/...` returns the
+`tag/v7-sft1200-25.12` for `commit/<sha>`, using the full SHA that
+`git rev-parse v7-sft1200-25.12` prints: `raw/commit/<sha>/...` returns the
 same bytes.
 
 v2 shipped neither `luci-base` nor `uhttpd` because the LuCI feed was missing
@@ -47,6 +47,23 @@ reports a phantom channel switch when the LMAC merges the AP into the STA's
 It also enables the firewall flowtable on first boot, and the first-boot
 script stopped resetting a configured radio, which used to drop radio1 back to
 HT40 after every sysupgrade.
+
+v7 syncs the fullmac driver with upstream `25.12-sft1200-v6` (`b4e830c`, the
+`extras-oc-not-recommended` branch) but keeps this build's vanilla profile: no
+CPU overclock, no kernel -O2, no HNAT/zero-copy, no DSA packet steering, no
+kernel bump (still 6.12.112). Taken from v6 are the driver fixes only — the
+standard best-effort EDCA unless `dyn_edca=1` (the old behaviour flipped
+best effort to AIFSN 1 / CW 1-3 under load and the AP collided with its own
+clients' ACKs), `ampdu_max_cnt_hb`/`ampdu_max_cnt_lb` parameters, the DFS/CAC
+fixes (no deadlock between the CAC work and the cb_lock, CAC re-armed on the
+new channel after radar, radar pattern detector zeroed), per-station
+`tx failed`/`tx retries`, the station lookup that only returns the station
+that was asked for, STA chanctx linked before connect and recovered from the
+firmware channel, A-MSDU subframe alignment, and the tx power calibration
+table plus XO trim read from the factory partition with the XO read little
+endian. 2.4 GHz now defaults to HT40 + noscan (144 -> 300 Mbit/s PHY), and the
+first-boot script only touches a radio whose generated default network is
+still in place.
 
 Verify before flashing: download the two images, the four provenance files and
 `images/SHA256SUMS` from the same ref, put them in one directory and run
@@ -184,7 +201,14 @@ which produces the images and the provenance files together as an artifact.
 - 802.11r uplinks: needs `option ieee80211r '1'` on the client STA; the driver
   prints a warning in dmesg when the AP advertises a mobility domain
 - `iw station dump` / LuCI report the real tx bitrate and rx bytes for a STA
-  vif instead of 1.0 Mbit/s and a few hundred bytes
+  vif instead of 1.0 Mbit/s and a few hundred bytes, plus per-station
+  `tx failed` / `tx retries`; a lookup only returns the station that was asked
+  for, so a client that left no longer looks alive
+- standard best-effort EDCA by default (`dyn_edca=0`): the AP no longer moves
+  its own EDCA outside 802.11 under upload load and collide with its clients'
+  ACKs
+- DFS/CAC: a radar event no longer deadlocks against stopping the AP, the CAC
+  is re-armed on the new channel, so 5 GHz comes back without a wifi reload
 - TUN, WireGuard, OpenVPN, tinc
 - LuCI web interface (uhttpd + luci-base, bootstrap theme)
 
@@ -269,8 +293,12 @@ Mbit/s PHY). A 2x2 client is the measurement still missing here.
   the 5 GHz firmware drops the AP's SAE reply while the 2.4 GHz firmware
   passes it on. WPA2 clients on 5 GHz are fine. This affects the AP side, not
   the WPA3 uplink fix above.
-- AP and STA must never share one radio with different channel widths.
-- 2.4 GHz is HT20 only.
+- AP and STA must never share one radio with different channel widths. Since v7
+  the driver refuses to merge two vifs that do not have the same width, so a
+  mixed setup keeps working at HT40 instead of having the AP dragged into an
+  80 MHz context.
+- 2.4 GHz defaults to HT40 + noscan (300 Mbit/s PHY). A radio that is already
+  configured keeps whatever width it has; a fresh install gets HT40.
 - 2.4 GHz VHT is disabled too (8c6241b). This is a robustness fix, not a
   gate: without it the STA still associates, completes WPA and eventually
   gets a DHCP lease. What the enablement breaks is the low-band rate setup.
@@ -291,13 +319,13 @@ Mbit/s PHY). A 2x2 client is the measurement still missing here.
   lost exchanges, not with a hard link failure.
 - iw dev phyX-staN link reports unreliable RX counters even while traffic
   flows; use /sys/class/net/*/statistics/.
-- iw dev phyX-apN station dump is partly wrong on the AP side too:
-  `tx bitrate` always reads the legacy lowest rate (1.0 MBit/s) because
-  siwifi_dump_station_info() fills txrate from stats.last_tx_rate_config,
-  which the TX completion path never updates, and `tx retries` / `tx failed`
-  are copied from the per-device counters (siwifi_hw->stats), not per station.
-  A client pulling 70 MBit/s shows "tx bitrate: 1.0 MBit/s" there. Judge the
-  link by measured throughput and by the rx side, not by these fields.
+- iw dev phyX-apN station dump used to be wrong on the AP side: `tx bitrate`
+  always read the legacy lowest rate because siwifi_dump_station_info() filled
+  txrate from stats.last_tx_rate_config, `tx retries` / `tx failed` were copied
+  from the per-device counters, and a lookup for one MAC returned the first
+  station in the list, so clients that had already left looked alive. v7 takes
+  the v6 fixes for all three: real tx bitrate, per-station failure/retry
+  counters and a lookup that only returns the station that was asked for.
 
 ## Flashing
 
@@ -314,28 +342,47 @@ Keep GL.iNet U-Boot recovery (192.168.1.1 with reset held) available.
 
 ## Patches in this tree
 
-- package/kernel/sf_smac/.../siwifi_mod_params.c
-  `vht_5g` module parameter (from V5's extras branch): gates 5 GHz VHT and the
-  widths the driver advertises. The kernel default stays 0; this package turns
-  it on with `MODPARAMS.sf16a18_fmac:=vht_5g=1`, which OpenWrt writes into the
-  autoload file `/etc/modules.d/0-sf_smac`, so kmodloader passes it on every
-  boot for a fresh flash and a sysupgrade alike. 2.4 GHz VHT stays disabled
-  (8c6241b): the low-band firmware rejects the VHT rate setup
-  (`lmac[0] lb:the value of mode (4) is not right`).
+`package/kernel/sf_smac/src` is upstream v6 (`b4e830c`) verbatim, so the list
+below describes what the driver in this image does, not local edits on top of
+V5. What the build adds around it: `MODPARAMS.sf16a18_fmac:=vht_5g=1` in the
+package Makefile (upstream v6 already defaults the parameter to true; the
+autoload line keeps it explicit in `/etc/modules.d/0-sf_smac`), the merged
+wireless defaults in `99_gl-sft1200-wifi`, and the software-only flow offload
+default in `98_gl-sft1200-flow-offload`.
 
-- package/kernel/sf_smac/.../siwifi_main.c
+- package/kernel/sf_smac/.../siwifi_mod_params.c
+  `vht_5g` (default on, writable), `dyn_edca` (default off: standard
+  best-effort EDCA; the aggressive AIFSN 1 / CW 1-3 mode made the AP collide
+  with its own clients' ACKs under upload load) and `ampdu_max_cnt_hb` /
+  `ampdu_max_cnt_lb` (default 32, HT max 64). 2.4 GHz VHT stays disabled
+  (8c6241b): the low-band firmware rejects the VHT rate setup
+  (`lmac[0] lb:the value of mode (4) is not right`), HT40 is fine.
+
+- package/kernel/sf_smac/.../fullmac/siwifi_main.c
   width check and ch_index bounds guard in check_vif_channel_same(): the
   firmware cannot run an AP and a STA at different widths on one LMAC, and
-  moving the AP into an 80 MHz STA context made it stop beaconing.
-  From V5: STA chanctx linked before connect, chanctx reuse without a CSA.
-  On top of that, the merge no longer reports itself: the
-  `cfg80211_ch_switch_notify()` call is skipped when the target chandef is
-  identical to the one the vif already runs on, because the notification made
-  hostapd re-apply the BSS (clients lost the cached PSK, beacons stopped).
+  moving the AP into an 80 MHz STA context made it stop beaconing. The merge
+  no longer announces itself: `cfg80211_ch_switch_notify()` is skipped when
+  the target chandef is identical to the one the vif already runs on, because
+  the notification made hostapd re-apply the BSS (clients lost the cached PSK,
+  beacons stopped). Station dump: real tx bitrate, per-station tx failed /
+  retries, and a lookup that only returns the station that was asked for.
 
 - package/kernel/sf_smac/.../siwifi_utils.c
-  in-place chan_def resync when the firmware narrows the width; skip chanctx
-  recovery while the STA has carrier; recover a missing chanctx.
+  in-place chan_def resync when the firmware narrows the width; link the STA
+  chanctx before connecting and stop leaking it; skip chanctx recovery while
+  the STA has carrier; recover a missing chanctx from the firmware channel;
+  keep the RX buffer offset so the IP header stays 4-byte aligned.
+
+- package/kernel/sf_smac/.../siwifi_radar.c
+  abort the CAC before a radar event, do not wait for the CAC work under
+  cb_lock (deadlock with stopping the AP / restarting the firmware), zero the
+  radar pattern detector counter on allocation.
+
+- package/kernel/sf_smac/.../siwifi_factory_info.c, rf/rf_entry.c
+  read the tx power calibration table and the XO trim from the `factory` mtd
+  partition when the factory read module is not built in, and read the XO trim
+  little endian (it used to be applied as 0).
 
 - package/kernel/sf_smac/.../siwifi_msg_rx.c (V5)
   zero the external auth request and fix the AKM byte order, so WPA3/SAE
@@ -344,8 +391,9 @@ Keep GL.iNet U-Boot recovery (192.168.1.1 with reset held) available.
 - package/kernel/sf_smac/.../siwifi_msg_tx.c (V5)
   take the ME config caps from the band the radio actually drives.
 
-- package/kernel/sf_smac/.../fullmac/siwifi_rx.c (V5)
-  count rx on a STA vif against its AP, so station dump shows real numbers.
+- package/kernel/sf_smac/.../fullmac/siwifi_rx.c, siwifi_tx.c
+  count rx on a STA vif against its AP; keep the A-MSDU subframe header word
+  aligned and fix unaligned accesses in the data path.
 
 ## Checking a rebuilt image on a device
 

@@ -87,10 +87,10 @@ jobs:
           check target/linux/siflower/sf19a2890/base-files/etc/uci-defaults/98_gl-sft1200-flow-offload \
             "uci set \"\$defs.flow_offloading=1\"" \
             'firewall flow offloading is on by default'
-          check package/kernel/sf_smac/src/bb_src/umac/fullmac/siwifi_msg_rx.c \
+          check package/kernel/sf_smac/src/bb_src/umac/siwifi_msg_rx.c \
             'memset(&params, 0, sizeof(params));' \
             'external auth request is zeroed (WPA3 uplink)'
-          check package/kernel/sf_smac/src/bb_src/umac/fullmac/siwifi_msg_rx.c \
+          check package/kernel/sf_smac/src/bb_src/umac/siwifi_msg_rx.c \
             'swab32(params.key_mgmt_suite)' \
             'external auth AKM byte order fixed (WPA3 uplink)'
           check package/kernel/sf_smac/src/bb_src/umac/siwifi_msg_tx.c \
