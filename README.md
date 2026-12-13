@@ -8,8 +8,11 @@
 > [MIRROR.md](MIRROR.md) for how it is kept in step and where to report bugs.
 >
 > Only the `github-mirror` branch is maintained here. Upstream `main` and the
-> integration branch `sync` stay on Codeberg. The tags are the same tags, so a
-> tag resolves to the same commit on both hosts.
+> integration branch `sync` stay on Codeberg. Tags carry the same names as on
+> Codeberg but not the same commits: the mirror drops `.github/workflows/`, the
+> `v1`-`v4` tags predate this branch and point at earlier commits, and
+> `v5-sft1200-25.12` exists only on Codeberg. `v6` and `v7` point at mirror
+> commits that carry the same images without `.github/workflows/`.
 
 ## Download — release `v7-sft1200-25.12`
 
@@ -33,6 +36,12 @@ Verify before flashing: download the two images, the four provenance files and
 URL shapes differ per host: GitHub serves `raw.githubusercontent.com/<owner>/<repo>/<tag>/<path>`,
 while `raw/tag/...` is the Forgejo shape and does not exist here. For a link that
 never moves, replace the tag with a commit SHA.
+
+Previous releases: [`v6-sft1200-25.12`](https://github.com/kjansik/openwrt-for-sft1200/tree/v6-sft1200-25.12/images)
+and [`v4-sft1200-25.12`](https://github.com/kjansik/openwrt-for-sft1200/tree/v4-sft1200-25.12/images)
+— kept as they were released, for images already downloaded from them. The v6
+notes (what changed since v5) are on Codeberg:
+<https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v6-sft1200-25.12>.
 
 ## What this is
 
