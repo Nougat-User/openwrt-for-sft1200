@@ -11,18 +11,20 @@
 > integration branch `sync` stay on Codeberg. The tags are the same tags, so a
 > tag resolves to the same commit on both hosts.
 
-## Download — release `v4-sft1200-25.12`
+## Download — release `v7-sft1200-25.12`
 
-Built from source commit `0fdfe4f` (the release commit only adds the images and
-the documentation). Provenance — `*.manifest`, `config.buildinfo`,
-`feeds.buildinfo`, `version.buildinfo`, `SHA256SUMS` — sits next to the images.
+Built from source commit `3d4d1aa` (the release commit only adds the images and
+the documentation). This is the rebuild whose image default enables the HNAT
+hardware offload; `images/version.buildinfo` records `r0-3d4d1aa`. Provenance —
+`*.manifest`, `config.buildinfo`, `feeds.buildinfo`, `version.buildinfo`,
+`SHA256SUMS` — sits next to the images.
 
 - sysupgrade.tar (from a running OpenWrt):
-  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v4-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
+  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
 - factory.img (U-Boot recovery only):
-  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v4-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
+  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
 - checksums:
-  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v4-sft1200-25.12/images/SHA256SUMS
+  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v7-sft1200-25.12/images/SHA256SUMS
 
 Verify before flashing: download the two images, the four provenance files and
 `SHA256SUMS` from the same ref, put them in one directory and run
@@ -41,8 +43,8 @@ radio, LuCI, travelmate, WireGuard, OpenVPN, tinc. Release config:
 `configs/sft1200-25.12.config`.
 
 Read [README.sft1200.md](README.sft1200.md) before flashing — it carries the
-known limitations (VHT must stay disabled on both bands, radio1 needs a fixed
-non-DFS channel and `htmode=HT40`, travelmate needs the shipped STA vif removed),
+known limitations (5 GHz defaults to VHT80 with AP + STA on one radio, radio1
+needs a fixed non-DFS channel, travelmate needs the shipped STA vif removed),
 the flashing procedure, the provenance check and the patch list.
 
 ## Flashing

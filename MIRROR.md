@@ -39,6 +39,14 @@ General → Default branch), for two reasons:
 
 ## Refreshing the mirror
 
+First make sure the local `sync` branch is current — it may lag `origin/sync`
+after a release (the v7 refresh initially merged a stale v6 `sync`):
+
+    git fetch origin
+    git branch -f sync origin/sync     # or: git switch sync && git merge --ff-only
+
+Then merge it into the mirror branch:
+
     git switch github-mirror
     git merge --no-edit sync      # brings new build commits
     git push github github-mirror
