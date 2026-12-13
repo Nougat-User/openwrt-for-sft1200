@@ -11,6 +11,14 @@ provenance are in `images/`; the release page points at the same tag:
 
 https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v7-sft1200-25.12
 
+Updated in place on 2026-12-13: the same release/tag now carries a rebuild made
+at `3d4d1aa` (`version.buildinfo` = `r0-3d4d1aa`) whose image default enables
+the HNAT hardware offload (`firewall.@defaults[0].flow_offloading_hw=1`) next
+to the software flowtable. Nothing else changed between the two builds. The
+tag `v7-sft1200-25.12` was re-pointed at the release commit of that rebuild, so
+`raw/tag/...` and the release assets serve the new bytes; use `raw/commit/<sha>`
+if you need the first v7 build pinned.
+
 - sysupgrade.tar (from a running OpenWrt):
   https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
 - factory.img (U-Boot recovery only):
@@ -82,18 +90,19 @@ hashes (squashfs timestamps), so compare `*.manifest`, `config.buildinfo`,
 ### What the released image says about itself
 
 `/etc/openwrt_release` inside the published rootfs reports
-`DISTRIB_REVISION='r0-3a85b49'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
-r0-3a85b49'`, and `images/version.buildinfo` records the same revision.
+`DISTRIB_REVISION='r0-3d4d1aa'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
+r0-3d4d1aa'`, and `images/version.buildinfo` records the same revision.
 
 That string does not name the commit the images were built from.
 `scripts/getver.sh` calls `git describe --tags --match 'v*'` and counts commits
 against the upstream branch the tree tracks; the `sync` branch carries local
 commits upstream does not have, so the counter falls back to `r0-` and the
 revision names the merge base `3a85b49` (the v5 release) rather than the tip.
-At build time `git describe` printed `v5-sft1200-25.12-2-g370d9e2`, two commits
-past the v5 tag. Only the label is stale, not the contents: the images contain
-the VHT80/flow-offload defaults described above, and they were verified on
-hardware.
+At build time `git describe` printed `v7-sft1200-25.12`, i.e. the new release
+commit is created after the build, so only `r0-` and the merge base are in the
+string. Only the label is stale, not the contents: the images contain the
+VHT80, flow-offload and HNAT defaults described above, and they were verified
+on hardware (`r0-3d4d1aa` was read back from the flashed device).
 
 So use the provenance files, not the revision string, to identify a release:
 `images/*.manifest`, `config.buildinfo`, `feeds.buildinfo` and
@@ -247,12 +256,25 @@ is what the image enables now; the software flowtable stays as the fallback for
 everything HNAT cannot take.
 
 HNAT covers IPv4 TCP/UDP NAPT only — no IPv6, no plain bridging — and it
-happens to need the `gsw1xx-8021q` DSA tagging this target uses. Router-local
-traffic does not use the forward hook, so downloading to the router itself is
-unaffected.
+happens to need the `gsw1xx-8021q` DSA tagging this target uses. It also only
+takes flows that enter and leave through the switch ports: anything forwarded
+to or from `phy1-ap0` / `phy0-ap0` stays on the software path (measured, see
+the Wi-Fi row above). Router-local traffic does not use the forward hook, so
+downloading to the router itself is unaffected.
 
 The remaining ceiling in the phone rows is the phone, a 1x1 client (433/325
-Mbit/s PHY). A 2x2 Wi-Fi client is the measurement still missing here.
+Mbit/s PHY).
+
+A 2x2 Wi-Fi client (866/866 Mbit/s PHY, -41 dBm) on the AP does **not** gain
+from HNAT: with `flow_offloading_hw=1` the connection is marked `[OFFLOAD]` in
+conntrack and the software flowtable handles it, but the hardware engine stays
+idle (`forward: 0`, `in hw: 0` in `/sys/kernel/debug/sf19a2890-hnat`) — the
+HNAT path is wired switch-port to switch-port only. Measured through the AP
+with that client: 19.4 MB/s (155 Mbit/s) for a 100 MB transfer, 13.4 MB/s
+(107 Mbit/s) sustained over 1 GB, while cpu0 sat at **100 % softirq** and the
+other cores idled. The Wi-Fi forward path is therefore single-core-bound in
+software; expect roughly 110-160 Mbit/s per flow over the radios regardless of
+the offload setting, and 420-460 Mbit/s only for wired clients.
 
 ## Known limitations
 
