@@ -21,6 +21,8 @@ module_param_named(ps_on_hb, hb_mod_param.ps_on, bool, S_IRUGO);
 module_param_named(amsdu_rx_max_hb, hb_mod_param.amsdu_rx_max, int, S_IRUGO);
 module_param_named(rts_cts_change_hb, hb_mod_param.rts_cts_change, int, S_IRUGO);
 module_param_named(nss_hb, hb_mod_param.nss, int, S_IRUGO);
+module_param_named(ampdu_max_cnt_hb, hb_mod_param.ampdu_max_cnt, uint, S_IRUGO);
+MODULE_PARM_DESC(ampdu_max_cnt_hb, "Max MPDUs per A-MPDU sent by the firmware (default 32, HT max 64)");
 #endif
 #ifndef CONFIG_SF16A18_WIFI_HB_LA_ENABLE
 extern struct siwifi_mod_params lb_mod_param;
@@ -31,10 +33,22 @@ module_param_named(ps_on_lb, lb_mod_param.ps_on, bool, S_IRUGO);
 module_param_named(amsdu_rx_max_lb, lb_mod_param.amsdu_rx_max, int, S_IRUGO);
 module_param_named(rts_cts_change_lb, lb_mod_param.rts_cts_change, int, S_IRUGO);
 module_param_named(nss_lb, lb_mod_param.nss, int, S_IRUGO);
+module_param_named(ampdu_max_cnt_lb, lb_mod_param.ampdu_max_cnt, uint, S_IRUGO);
+MODULE_PARM_DESC(ampdu_max_cnt_lb, "Max MPDUs per A-MPDU sent by the firmware (default 32, HT max 64)");
 #endif
-static bool vht_5g;
+/*
+ * The driver can switch the best effort EDCA of the radio to AIFSN 1,
+ * CW 1-3 when it mostly transmits. That is far outside 802.11, makes the
+ * AP collide with the TCP ACKs of its own clients and with neighbouring
+ * networks, and flipping it every 250 ms made multi-stream downloads
+ * collapse from ~330 to ~70-150 Mbit/s. Keep the standard EDCA.
+ */
+bool siwifi_dyn_edca;
+module_param_named(dyn_edca, siwifi_dyn_edca, bool, S_IRUGO);
+MODULE_PARM_DESC(dyn_edca, "Let the driver switch to an aggressive best effort EDCA under load (default off)");
+static bool vht_5g = true;
 module_param(vht_5g, bool, S_IRUGO);
-MODULE_PARM_DESC(vht_5g, "Advertise VHT on 5 GHz (0 keeps AP+STA on one 5 GHz radio at HT40)");
+MODULE_PARM_DESC(vht_5g, "Advertise VHT on 5 GHz (set to 0 for AP+STA on the 5 GHz radio)");
 static const struct ieee80211_regdomain siwifi_regdom = {
     .n_reg_rules = 3,
     .alpha2 = "99",

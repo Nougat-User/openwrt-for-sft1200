@@ -750,6 +750,20 @@ int siwifi_tx_push(struct siwifi_hw *siwifi_hw, struct siwifi_txhdr *txhdr, int 
     return 0;
 }
 #endif
+/*
+ * Per station counters for the station dump. tx_failed was only kept for the
+ * whole device, so every station showed 0, and retries were not reported.
+ */
+static inline void siwifi_sta_tx_stat(struct siwifi_sw_txhdr *sw_txhdr, bool retry)
+{
+    struct siwifi_sta *sta = sw_txhdr->siwifi_sta;
+    if (!sta || sta->sta_idx >= NX_REMOTE_STA_MAX)
+        return;
+    if (retry)
+        sta->stats.tx_retries++;
+    else
+        sta->stats.tx_failed++;
+}
 static void siwifi_tx_retry(struct siwifi_hw *siwifi_hw, struct sk_buff *skb,
                            struct siwifi_txhdr *txhdr, bool sw_retry, s16 credits)
 {
@@ -808,7 +822,7 @@ static void siwifi_amsdu_del_subframe_header(struct siwifi_amsdu_txhdr *amsdu_tx
     struct ethhdr *eth;
     u8 *pos;
     pos = skb->data;
-    pos += sizeof(struct siwifi_amsdu_txhdr);
+    pos += sizeof(struct siwifi_amsdu_txhdr) + amsdu_txhdr->align;
     eth = (struct ethhdr*)pos;
     pos += amsdu_txhdr->pad + sizeof(struct ethhdr);
     if (ntohs(eth->h_proto) >= ETH_P_802_3_MIN) {
@@ -827,6 +841,7 @@ static int siwifi_amsdu_add_subframe_header(struct siwifi_hw *siwifi_hw,
     int headroom_need, map_len, msdu_len;
     dma_addr_t dma_addr;
     u8 *pos, *map_start;
+    u8 align;
     msdu_len = skb->len - sizeof(*eth);
     headroom_need = sizeof(*amsdu_txhdr) + amsdu->pad +
         sizeof(*amsdu_hdr);
@@ -834,12 +849,15 @@ static int siwifi_amsdu_add_subframe_header(struct siwifi_hw *siwifi_hw,
         headroom_need += sizeof(rfc1042_header) + 2;
         msdu_len += sizeof(rfc1042_header) + 2;
     }
+    /* keep amsdu_txhdr word aligned, the slack goes before the eth copy */
+    align = ((unsigned long)skb->data - headroom_need) & 3;
+    headroom_need += align;
     if (WARN_ON(skb_headroom(skb) < headroom_need)) {
         return -1;
     }
     pos = skb_push(skb, headroom_need);
     amsdu_txhdr = (struct siwifi_amsdu_txhdr *)pos;
-    pos += sizeof(*amsdu_txhdr);
+    pos += sizeof(*amsdu_txhdr) + align;
     memmove(pos, eth, sizeof(*eth));
     eth = (struct ethhdr *)pos;
     pos += sizeof(*eth);
@@ -868,6 +886,7 @@ static int siwifi_amsdu_add_subframe_header(struct siwifi_hw *siwifi_hw,
     amsdu_txhdr->dma_addr = dma_addr;
     amsdu_txhdr->skb = skb;
     amsdu_txhdr->pad = amsdu->pad;
+    amsdu_txhdr->align = align;
     BUG_ON(amsdu->nb != sw_txhdr->desc.host.packet_cnt);
     sw_txhdr->desc.host.packet_addr[amsdu->nb] = dma_addr;
     sw_txhdr->desc.host.packet_len[amsdu->nb] = map_len;
@@ -1400,9 +1419,12 @@ int siwifi_txdatacfm_burst(void *pthis, void *host_id, uint32_t burst_length)
             bool sw_retry = (siwifi_txst.sw_retry_required) ? true : false;
             s16 credits = (siwifi_txst.single_mpdu_retry) ? txhdr->hw_hdr.cfm.credits : 1;
             txhdr->hw_hdr.cfm.status.value = 0;
+            siwifi_sta_tx_stat(sw_txhdr, true);
             siwifi_tx_retry(siwifi_hw, skb, txhdr, sw_retry, credits);
             continue;
         }
+        if (!siwifi_txst.tx_successful)
+            siwifi_sta_tx_stat(sw_txhdr, false);
 #if defined (CONFIG_SIWIFI_DEBUGFS) || defined (CONFIG_SIWIFI_PROCFS)
         if (!siwifi_txst.tx_successful) {
                 siwifi_hw->stats.tx_failed++;
@@ -1612,6 +1634,7 @@ int siwifi_txdatacfm(void *pthis, void *host_id)
             siwifi_hw->stats.single_retry++;
 #endif
         txq->time_stat.inlmac_retry++;
+        siwifi_sta_tx_stat(sw_txhdr, true);
         siwifi_tx_retry(siwifi_hw, skb, txhdr, sw_retry, credits);
         return 0;
     }
@@ -1621,6 +1644,8 @@ int siwifi_txdatacfm(void *pthis, void *host_id)
             siwifi_hw->stats.tx_failed++;
     }
 #endif
+    if (!siwifi_txst.tx_successful)
+        siwifi_sta_tx_stat(sw_txhdr, false);
     siwifi_trace_tx_end(siwifi_hw, skb, &siwifi_txst, sw_txhdr->headroom);
     trace_skb_confirm(skb, txq, hwq, &txhdr->hw_hdr.cfm);
     if (txq->idx != TXQ_INACTIVE) {

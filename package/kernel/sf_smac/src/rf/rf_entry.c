@@ -745,7 +745,8 @@ static uint16_t sf_wifi_rf_cali_config_get_mtd(struct platform_device *pdev)
         return 0;
     }
     if ((ret[0] == 'X' && ret[1] == 'O') || ((ret[0] == 'V') && (ret[1] == '2' || ret[1] =='3' || ret[1]=='4'))) {
-        value = (ret[2] << 8) | ret[3];
+        /* little endian, like sf_get_value_from_factory() returns it */
+        value = ret[2] | (ret[3] << 8);
     } else
         printk("Do not find XO cali value in flash,mark is %c%c\n", ret[0], ret[1]);
     put_mtd_device(mtd);

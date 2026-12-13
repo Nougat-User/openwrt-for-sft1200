@@ -3,17 +3,20 @@
 # GL.iNet GL-SFT1200 (Opal) wireless defaults for this build.
 #
 # uci-defaults run again after every sysupgrade, because sysupgrade throws the
-# overlay away and the scripts come back from the new squashfs. The previous
-# version of this file re-set radio1 to HT40 every time, which silently
-# dropped the 5 GHz AP back to a 300 Mbit/s PHY after an upgrade and looked
-# like a driver regression. Everything below is therefore written so that it
-# only fills in a default that is still the generated one; a radio the user has
-# configured is left exactly as it is.
+# overlay away and the scripts come back from the new squashfs. Everything
+# below is therefore written so that it only fills in a default that is still
+# the generated one; a radio the user has configured is left exactly as it is.
 #
-# This build ships 5 GHz VHT80: the driver sets vht_5g=1 through kmod-sf_smac
-# (/etc/modules.d/0-sf_smac) and siwifi_main.c no longer reports a bogus
-# channel switch when the LMAC merges the AP into the STA's 80 MHz context.
-# See README.sft1200.md for the fallback (HT40 + vht_5g=0).
+# This build ships 5 GHz VHT80: the driver defaults vht_5g to on (and
+# kmod-sf_smac passes vht_5g=1 through /etc/modules.d/0-sf_smac), and
+# siwifi_main.c no longer reports a bogus channel switch when the LMAC merges
+# the AP into the STA's 80 MHz context. See README.sft1200.md for the fallback
+# (HT40 + vht_5g=0).
+#
+# 2.4 GHz is left at HT40 + noscan, like upstream: the low-band radio is 2x2
+# and does 40 MHz with short GI (144 -> 300 Mbit/s PHY rate). It is not VHT:
+# the low-band firmware rejects VHT rate setup (lmac[0] lb:the value of mode
+# (4) is not right).
 
 . /lib/functions.sh
 
@@ -31,30 +34,31 @@ glinet,gl-sft1200)
 
 	for radio in radio0 radio1; do
 		uci -q get "wireless.$radio" >/dev/null || continue
-		uci set "wireless.$radio.disabled=0"
 
+		# Leave the radio alone when the user has configured it: either
+		# an interface of his own on it, or the generated default
+		# interface renamed / secured.
 		has_custom_iface "$radio" && continue
+		[ "$(uci -q get "wireless.default_$radio.ssid")" = "OpenWrt" ] || continue
+		[ "$(uci -q get "wireless.default_$radio.encryption")" = "none" ] || continue
 
+		uci set "wireless.$radio.disabled=0"
 		uci set "wireless.default_$radio.disabled=0"
-		uci set "wireless.default_$radio.ssid=OpenWrt"
-		uci set "wireless.default_$radio.encryption=none"
 
-		if [ "$radio" = radio1 ]; then
-			# radio1 must stay on a fixed non-DFS channel: with
+		if [ "$(uci -q get "wireless.$radio.band")" = "2g" ]; then
+			uci set "wireless.$radio.htmode=HT40"
+			uci set "wireless.$radio.noscan=1"
+		else
+			# 5 GHz must stay on a fixed non-DFS channel: with
 			# channel=auto the ACS picked 104/116 and the AP never
 			# came up. 36 is the bottom of the VHT80 block this
 			# build was tested on.
-			[ -n "$(uci -q get wireless.radio1.channel)" ] ||
-				uci set "wireless.radio1.channel=36"
-			case "$(uci -q get wireless.radio1.htmode)" in
+			[ -n "$(uci -q get "wireless.$radio.channel")" ] ||
+				uci set "wireless.$radio.channel=36"
+			case "$(uci -q get "wireless.$radio.htmode")" in
 			''|HT20|HT40)
-				uci set "wireless.radio1.htmode=VHT80" ;;
+				uci set "wireless.$radio.htmode=VHT80" ;;
 			esac
-		else
-			# 2.4 GHz is HT20 only: the low-band firmware
-			# rejects VHT rate setup (lmac[0] lb:the value of
-			# mode (4) is not right).
-			uci set "wireless.radio0.htmode=HT20"
 		fi
 	done
 	uci commit wireless

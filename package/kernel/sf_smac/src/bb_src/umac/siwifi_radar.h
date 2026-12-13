@@ -60,7 +60,7 @@ void siwifi_radar_detection_enable(struct siwifi_radar *radar, u8 enable, u8 cha
 bool siwifi_radar_detection_is_enable(struct siwifi_radar *radar, u8 chain);
 void siwifi_radar_start_cac(struct siwifi_radar *radar, u32 cac_time_ms,
                           struct siwifi_vif *vif);
-void siwifi_radar_cancel_cac(struct siwifi_radar *radar);
+bool siwifi_radar_cancel_cac(struct siwifi_radar *radar);
 void siwifi_radar_detection_enable_on_cur_channel(struct siwifi_hw *siwifi_hw);
 int siwifi_radar_dump_pattern_detector(char *buf, size_t len,
                                       struct siwifi_radar *radar, u8 chain);
@@ -86,8 +86,8 @@ static inline bool siwifi_radar_detection_is_enable(struct siwifi_radar *radar,
 static inline void siwifi_radar_start_cac(struct siwifi_radar *radar,
                                         u32 cac_time_ms, struct siwifi_vif *vif)
 {}
-static inline void siwifi_radar_cancel_cac(struct siwifi_radar *radar)
-{}
+static inline bool siwifi_radar_cancel_cac(struct siwifi_radar *radar)
+{return false;}
 static inline void siwifi_radar_detection_enable_on_cur_channel(struct siwifi_hw *siwifi_hw)
 {}
 static inline int siwifi_radar_dump_pattern_detector(char *buf, size_t len,
