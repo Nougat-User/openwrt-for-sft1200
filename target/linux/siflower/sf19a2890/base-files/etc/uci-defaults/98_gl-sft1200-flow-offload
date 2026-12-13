@@ -1,22 +1,40 @@
 #!/bin/sh
 #
-# GL.iNet GL-SFT1200 (Opal): software flow offloading on by default.
+# GL.iNet GL-SFT1200 (Opal): flow offloading on by default, hardware included.
 #
 # The forward path (LAN <-> WAN, br-lan <-> the 5 GHz STA uplink) went through
-# conntrack on every packet and capped a 1x1 phone at 60/80 Mbit/s. With the
-# firewall flowtable the same client measured 127/159 Mbit/s, twice. Router-
-# local traffic is unaffected (it does not traverse the forward hook), and
-# hardware offload stays off: this SoC has no usable HNAT in this config.
+# conntrack on every packet and capped a 1x1 phone at 60/80 Mbit/s. The
+# firewall flowtable alone lifted that to 127/159 Mbit/s.
 #
-# Only set the option while it is still unset, so a sysupgrade keeps whatever
-# the user configured afterwards (including a deliberate 0).
+# The second step is the SoC's own NAT engine. sf19a2890-gmac always
+# initialises its HNAT block (dwmac-sf19a2890-hnat.c hangs off the glue
+# probe, /sys/kernel/debug/sf19a2890-hnat reports zeros), but it only receives
+# flows once the flowtable carries `flags offload`, which fw4 emits for
+# flow_offloading_hw=1. Measured through a wired 2x2 client while downloading
+# from the internet: 123/149 Mbit/s before, 421/449/459 Mbit/s after, with
+# HNAT forwarding ~286k packets, failed 0, fwd drop 0, rx error 0. HNAT does
+# IPv4 TCP/UDP NAPT only (no IPv6) and, like software offload, bypasses
+# netfilter for established flows.
+#
+# Both options are set only while unset, so a sysupgrade keeps whatever the
+# user configured afterwards (including a deliberate 0).
 
 defs='firewall.@defaults[0]'
 
 [ -n "$(uci -q get "$defs")" ] || exit 0
-[ -z "$(uci -q get "$defs.flow_offloading")" ] || exit 0
 
-uci set "$defs.flow_offloading=1"
-uci commit firewall
+changed=
+
+if [ -z "$(uci -q get "$defs.flow_offloading")" ]; then
+	uci set "$defs.flow_offloading=1"
+	changed=1
+fi
+
+if [ -z "$(uci -q get "$defs.flow_offloading_hw")" ]; then
+	uci set "$defs.flow_offloading_hw=1"
+	changed=1
+fi
+
+[ -n "$changed" ] && uci commit firewall
 
 exit 0

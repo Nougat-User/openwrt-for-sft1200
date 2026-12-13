@@ -225,18 +225,34 @@ STA on radio1) with the wired WAN also plugged in.
 | Opal to internet, 5 GHz Wi-Fi uplink | 72 Mbit/s |
 | Opal to internet, 8 parallel streams | 58 Mbit/s (the ceiling, not per flow) |
 | phone speedtest, before / after flow offload | 60/80 -> 127/159 Mbit/s |
+| wired 2x2 client, software flow offload only | 123 / 149 Mbit/s |
+| wired 2x2 client, HNAT hardware offload | 421 / 449 / 459 Mbit/s |
 | main router alone (curl) | 129 Mbit/s |
 
-The last two rows are what identified the bottleneck. The link was fine: WAN
-1 Gbit/s full duplex, 0 % loss, RTT 3.8 ms, MTU 1500, no shaping and no nft
-limits on the main router, CPU ~90 % idle during transfers. The cost was the
-forward path through conntrack, which the firewall flowtable removes; that is
-why the image enables `firewall.@defaults[0].flow_offloading` on first boot
-(see uci-defaults). Router-local traffic does not use the forward hook, so
-downloading to the router itself is unaffected.
+The rows before the flowtable are what identified the bottleneck. The link was
+fine: WAN 1 Gbit/s full duplex, 0 % loss, RTT 3.8 ms, MTU 1500, no shaping and
+no nft limits on the main router, CPU ~90 % idle during transfers. The cost was
+the forward path through conntrack, which the firewall flowtable removes.
+
+Software offload was not the end of it: a wired 2x2 client still stopped at
+123/149 Mbit/s, and so did both radios, which is why 5 GHz and 2.4 GHz measured
+the same. The SoC has a NAT engine (HNAT) between the GMAC and its DMA engine;
+`dwmac-sf19a2890-hnat.ko` is built in and initialised on every boot, but it
+stays idle (`in hw: 0` in `/sys/kernel/debug/sf19a2890-hnat`) until the flowtable
+is marked `flags offload` — which fw4 only does for
+`firewall.@defaults[0].flow_offloading_hw`. With that set, the same client and
+file measured 421/449/459 Mbit/s, i.e. at the line rate of the uplink, with
+HNAT forwarding ~286k packets, `failed: 0`, `fwd drop: 0`, `rx error: 0`. That
+is what the image enables now; the software flowtable stays as the fallback for
+everything HNAT cannot take.
+
+HNAT covers IPv4 TCP/UDP NAPT only — no IPv6, no plain bridging — and it
+happens to need the `gsw1xx-8021q` DSA tagging this target uses. Router-local
+traffic does not use the forward hook, so downloading to the router itself is
+unaffected.
 
 The remaining ceiling in the phone rows is the phone, a 1x1 client (433/325
-Mbit/s PHY). A 2x2 client is the measurement still missing here.
+Mbit/s PHY). A 2x2 Wi-Fi client is the measurement still missing here.
 
 ## Known limitations
 
@@ -353,8 +369,8 @@ below describes what the driver in this image does, not local edits on top of
 V5. What the build adds around it: `MODPARAMS.sf16a18_fmac:=vht_5g=1` in the
 package Makefile (upstream v6 already defaults the parameter to true; the
 autoload line keeps it explicit in `/etc/modules.d/0-sf_smac`), the merged
-wireless defaults in `99_gl-sft1200-wifi`, and the software-only flow offload
-default in `98_gl-sft1200-flow-offload`.
+wireless defaults in `99_gl-sft1200-wifi`, and the flow offload defaults
+(software flowtable plus the HNAT engine) in `98_gl-sft1200-flow-offload`.
 
 - package/kernel/sf_smac/.../siwifi_mod_params.c
   `vht_5g` (default on, writable), `dyn_edca` (default off: standard
@@ -411,6 +427,9 @@ default in `98_gl-sft1200-flow-offload`.
     iw dev phy1-sta0 link                  # 5 GHz uplink, 80 MHz, VHT-NSS2
     uci get wireless.radio1.htmode         # VHT80
     uci get firewall.@defaults[0].flow_offloading   # 1
+    uci get firewall.@defaults[0].flow_offloading_hw # 1
+    nft list flowtables | grep 'flags offload'      # flowtable is hardware-offloadable
+    cat /sys/kernel/debug/sf19a2890-hnat            # in hw: nonzero after a download
     iw dev phy1-ap0 station dump | grep 'tx bitrate'  # real rate, not 1.0 Mbit/s
 
 For the DHCP path, follow the uplink coming up:
