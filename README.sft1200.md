@@ -250,16 +250,22 @@ Mbit/s PHY). A 2x2 client is the measurement still missing here.
   Soak test with the guard: 30 s, beacons steady at ~9.8/s, no
   "should follow" and no "cca channel switch disabled" messages.
 
-  What still does not work is changing the 5 GHz uplink or running
-  `wifi reload` in a live boot. The driver removes phy1-sta0 and phy1-ap0 and
-  cannot create them again in that boot:
+  What did not work in v6 - and is fixed in v7 (driver synced with upstream
+  25.12-sft1200-v6) - was changing the 5 GHz uplink or running `wifi reload`
+  in a live boot. There the driver removed phy1-sta0 and phy1-ap0 and could
+  not create them again in that boot:
 
       netifd: radio1 (…): command failed: Not supported (-122)
       hostapd: Could not read interface phy1-ap0 flags: No such device
       hostapd: nl80211 driver initialization failed
 
-  `wifi down/up radio1` does not recover it, only a reboot does. So: apply the
-  uplink change, then reboot.
+  `wifi down/up radio1` did not recover it, only a reboot did. With the v7
+  driver a plain `wifi reload` (which is `ubus call network reload`, so it
+  reconfigures every radio) keeps both phy1 vifs, and removing and re-creating
+  either of them in a live boot works: phy1-ap0 comes back with
+  `AP started: ch=0`, phy1-sta0 with `sta chanctx linked: idx 0 freq 5180`.
+  A reload still restarts hostapd for the affected phy, so associated clients
+  drop for a moment - schedule it over the wired LAN if the uplink matters.
 
   To go back to the old HT40 behaviour (for example because your uplink AP
   only does 40 MHz):
