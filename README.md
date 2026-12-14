@@ -11,23 +11,24 @@
 > integration branch `sync` stay on Codeberg. Tags carry the same names as on
 > Codeberg but not the same commits: the mirror drops `.github/workflows/`, the
 > `v1`-`v4` tags predate this branch and point at earlier commits, and
-> `v5-sft1200-25.12` exists only on Codeberg. `v6` and `v7` point at mirror
-> commits that carry the same images without `.github/workflows/`.
+> `v5-sft1200-25.12` exists only on Codeberg. `v6`, `v7` and `v8` point at
+> mirror commits that carry the same images without `.github/workflows/`.
 
-## Download — release `v7-sft1200-25.12`
+## Download — release `v8-sft1200-25.12`
 
-Built from source commit `3d4d1aa` (the release commit only adds the images and
-the documentation). This is the rebuild whose image default enables the HNAT
-hardware offload; `images/version.buildinfo` records `r0-3d4d1aa`. Provenance —
-`*.manifest`, `config.buildinfo`, `feeds.buildinfo`, `version.buildinfo`,
-`SHA256SUMS` — sits next to the images.
+Built from source commit `4ca8108` (the release commit only adds the images and
+the documentation). This release adds Wi-Fi forwarding through HNAT, packet
+steering of eth0 RX to the Wi-Fi CPU and a kernel built with `-O2`;
+`images/version.buildinfo` records `r0-4ca8108`. Provenance — `*.manifest`,
+`config.buildinfo`, `feeds.buildinfo`, `version.buildinfo`, `SHA256SUMS` —
+sits next to the images.
 
 - sysupgrade.tar (from a running OpenWrt):
-  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
+  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v8-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
 - factory.img (U-Boot recovery only):
-  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
+  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v8-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
 - checksums:
-  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v7-sft1200-25.12/images/SHA256SUMS
+  https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v8-sft1200-25.12/images/SHA256SUMS
 
 Verify before flashing: download the two images, the four provenance files and
 `SHA256SUMS` from the same ref, put them in one directory and run
@@ -37,11 +38,12 @@ URL shapes differ per host: GitHub serves `raw.githubusercontent.com/<owner>/<re
 while `raw/tag/...` is the Forgejo shape and does not exist here. For a link that
 never moves, replace the tag with a commit SHA.
 
-Previous releases: [`v6-sft1200-25.12`](https://github.com/kjansik/openwrt-for-sft1200/tree/v6-sft1200-25.12/images)
+Previous releases: [`v7-sft1200-25.12`](https://github.com/kjansik/openwrt-for-sft1200/tree/v7-sft1200-25.12/images),
+[`v6-sft1200-25.12`](https://github.com/kjansik/openwrt-for-sft1200/tree/v6-sft1200-25.12/images)
 and [`v4-sft1200-25.12`](https://github.com/kjansik/openwrt-for-sft1200/tree/v4-sft1200-25.12/images)
-— kept as they were released, for images already downloaded from them. The v6
-notes (what changed since v5) are on Codeberg:
-<https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v6-sft1200-25.12>.
+— kept as they were released, for images already downloaded from them. Release
+notes are on Codeberg:
+<https://codeberg.org/kjansik/openwrt-for-sft1200/releases>.
 
 ## What this is
 
@@ -49,7 +51,8 @@ OpenWrt 25.12 for the SFT1200 (target `siflower/sf19a2890`, device
 `glinet_gl-sft1200`, kernel 6.12.112) with the driver and script fixes needed to
 use it as a travel router with a working 5 GHz repeater: 5 GHz AP + STA on one
 radio, LuCI, travelmate, WireGuard, OpenVPN, tinc. Release config:
-`configs/sft1200-25.12.config`.
+`configs/sft1200-25.12.config`. Since v8, routed IPv4 Wi-Fi flows are offloaded
+by HNAT; measurements are in `README.sft1200.md`.
 
 Read [README.sft1200.md](README.sft1200.md) before flashing — it carries the
 known limitations (5 GHz defaults to VHT80 with AP + STA on one radio, radio1

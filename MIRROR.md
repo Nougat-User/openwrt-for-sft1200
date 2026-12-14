@@ -8,7 +8,7 @@
 | | Codeberg (canonical) | GitHub (this mirror) |
 |---|---|---|
 | branches | `main` (upstream snapshot), `sync` (build) | `github-mirror` only |
-| tags | `v1`-`v7` | `v1`-`v4` at different (older) commits, `v5` absent, `v6`/`v7` = Codeberg v6/v7 minus `.github/workflows/` |
+| tags | `v1`-`v8` | `v1`-`v4` at different (older) commits, `v5` absent, `v6`-`v8` = Codeberg v6-v8 minus `.github/workflows/` |
 | CI | `.forgejo/workflows/*` | none — this mirror runs no GitHub Actions |
 | issues, pull requests | yes | no — report on Codeberg |
 | releases | canonical, with the image assets | no release pages; `images/` is committed at the tag and `README.md` links the raw files |
