@@ -46,6 +46,12 @@ jobs:
               fail=1
             fi
           done
+          if grep -qx 'CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y' "$c" ; then
+            echo "ok   kernel built with -O2 in $c"
+          else
+            echo "FAIL CONFIG_KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE=y missing in $c"
+            fail=1
+          fi
           exit "$fail"
 
       - name: SiFlower workarounds are still in the tree, with their content
@@ -73,7 +79,7 @@ jobs:
             'band == NL80211_BAND_5GHZ && !vht_5g' \
             'vht_5g gate: 5 GHz VHT can be turned off for AP+STA'
           check package/kernel/sf_smac/src/bb_src/umac/siwifi_mod_params.c \
-            'static bool vht_5g;' \
+            'static bool vht_5g = true;' \
             'vht_5g module parameter still exists'
           check package/kernel/sf_smac/Makefile \
             'MODPARAMS.sf16a18_fmac:=vht_5g=1' \
@@ -90,6 +96,27 @@ jobs:
           check target/linux/siflower/sf19a2890/base-files/etc/uci-defaults/98_gl-sft1200-flow-offload \
             'flow_offloading_hw=1' \
             'firewall hardware (HNAT) offloading is on by default'
+          check target/linux/siflower/files-6.12/drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890-hnat.c \
+            'hnat_wifi_ingress' \
+            'HNAT offloads routed Wi-Fi flows via the Wi-Fi ingress hook'
+          check target/linux/siflower/files-6.12/drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890-hnat.c \
+            'hnat_conduit_hook_put' \
+            'HNAT delivers offloaded frames directly to Wi-Fi clients'
+          check target/linux/siflower/sf19a2890/base-files/usr/libexec/platform/packet-steering.sh \
+            'echo 8 > "$q"' \
+            'ethernet RX is steered to the Wi-Fi CPU'
+          check target/linux/siflower/sf19a2890/base-files/etc/hotplug.d/net/20-packet-steering \
+            '/usr/libexec/platform/packet-steering.sh' \
+            'packet steering is restored when wifi reloads recreate AP netdevs'
+          check target/linux/siflower/files-6.12/drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890.c \
+            'plat_dat->rx_extra_headroom = 192;' \
+            'stmmac RX headroom keeps the zero-copy wifi path'
+          check target/linux/siflower/patches-6.12/040-net-stmmac-let-glue-drivers-ask-for-more-rx-headroom.patch \
+            'priv->plat->rx_extra_headroom' \
+            'stmmac RX headroom patch still present'
+          check config/Config-kernel.in \
+            'default KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE if TARGET_siflower_sf19a2890' \
+            'sf19a2890 defaults the kernel to -O2'
           check package/kernel/sf_smac/src/bb_src/umac/siwifi_msg_rx.c \
             'memset(&params, 0, sizeof(params));' \
             'external auth request is zeroed (WPA3 uplink)'
