@@ -1,0 +1,11 @@
+#!/bin/sh
+# wifi reloads recreate the AP netdevs without the RPS mask set at boot
+
+[ "$ACTION" = add ] || exit 0
+
+case "$INTERFACE" in
+phy*-ap*) ;;
+*) exit 0 ;;
+esac
+
+/usr/libexec/platform/packet-steering.sh "$(uci -q get network.@globals[0].packet_steering)"
