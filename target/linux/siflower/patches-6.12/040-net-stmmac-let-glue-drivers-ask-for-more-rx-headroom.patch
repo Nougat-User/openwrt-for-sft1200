@@ -1,0 +1,38 @@
+From: alex <todadzealexi19@proton.me>
+Subject: [PATCH] net: stmmac: let glue drivers ask for more rx headroom
+
+Frames received without XDP are placed in an skb starting at the page
+pool offset, which only reserves NET_SKB_PAD + NET_IP_ALIGN. Some devices
+that end up transmitting these frames, like wifi drivers that put their
+descriptors in front of the frame, then have to copy them again. Let the
+glue driver ask for more headroom.
+---
+ drivers/net/ethernet/stmicro/stmmac/stmmac_main.c | 2 +-
+ include/linux/stmmac.h                            | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+index a3aeadb..e2c0e29 100644
+--- a/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
++++ b/drivers/net/ethernet/stmicro/stmmac/stmmac_main.c
+@@ -1329,7 +1329,7 @@ static unsigned int stmmac_rx_offset(struct stmmac_priv *priv)
+ 	if (stmmac_xdp_is_enabled(priv))
+ 		return XDP_PACKET_HEADROOM + NET_IP_ALIGN;
+ 
+-	return NET_SKB_PAD + NET_IP_ALIGN;
++	return NET_SKB_PAD + NET_IP_ALIGN + priv->plat->rx_extra_headroom;
+ }
+ 
+ static int stmmac_set_bfsize(int mtu, int bufsize)
+diff --git a/include/linux/stmmac.h b/include/linux/stmmac.h
+index a333818..d8eb14a 100644
+--- a/include/linux/stmmac.h
++++ b/include/linux/stmmac.h
+@@ -241,6 +241,7 @@ struct plat_stmmacenet_data {
+ 	void (*exit)(struct platform_device *pdev, void *priv);
+ 	int (*setup_tc)(struct net_device *ndev, void *priv,
+ 			enum tc_setup_type type, void *type_data);
++	unsigned int rx_extra_headroom;
+ 	struct mac_device_info *(*setup)(void *priv);
+ 	int (*clks_config)(void *priv, bool enabled);
+ 	int (*crosststamp)(ktime_t *device, struct system_counterval_t *system,

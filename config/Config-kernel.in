@@ -1402,6 +1402,7 @@ config KERNEL_SQUASHFS_XATTR
 #
 choice
 	prompt "Compiler optimization level"
+	default KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE if TARGET_siflower_sf19a2890
 	default KERNEL_CC_OPTIMIZE_FOR_SIZE if SMALL_FLASH
 
 config KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE

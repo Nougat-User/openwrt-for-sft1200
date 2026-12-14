@@ -172,6 +172,12 @@ static int sf19a2890_gmac_probe(struct platform_device *pdev)
 	/* The HNAT engine forwards frames as it gets them from the MAC. */
 	plat_dat->flags |= STMMAC_FLAG_RX_CRC_STRIP;
 
+	/*
+	 * The wifi driver puts about 250 bytes of descriptors in front of
+	 * every frame and copies frames that don't have room for them.
+	 */
+	plat_dat->rx_extra_headroom = 192;
+
 	if (IS_REACHABLE(CONFIG_DWMAC_SF19A2890_HNAT)) {
 		priv->hnat = sf19a2890_hnat_init(&pdev->dev, stmmac_res.addr);
 		if (IS_ERR(priv->hnat))

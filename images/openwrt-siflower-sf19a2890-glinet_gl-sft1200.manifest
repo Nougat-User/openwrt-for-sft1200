@@ -1,5 +1,5 @@
 apk-mbedtls - 3.0.5-r3
-base-files - 1~3d4d1aa
+base-files - 1~4ca8108
 busybox - 1.37.0-r6
 ca-bundle - 20260816-r1
 cgi-io - 2026.07.21~31cb3c89-r1
@@ -17,7 +17,7 @@ iwinfo - 2026.05.26~66bdd1a0-r1
 jansson4 - 2.14.1-r1
 jshn - 2026.06.19~7dd12784-r1
 jsonfilter - 2026.03.16~b9034210-r1
-kernel - 6.12.112~c65c4e51d1321fdf3fa1a230cd097e92-r1
+kernel - 6.12.112~6cf0d888c9732dc9633efbf88bf012cd-r1
 kmod-cfg80211 - 6.12.112.6.18.55-r1
 kmod-crypto-crc32c - 6.12.112-r1
 kmod-crypto-hash - 6.12.112-r1

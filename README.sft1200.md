@@ -4,33 +4,26 @@
 
 ## Download
 
-Release `v7-sft1200-25.12`. The images in `images/` were built from the commit
-the tag is based on (`git rev-parse v7-sft1200-25.12^`); the tagged commit
-itself only adds the images and this documentation. Both images and the build
-provenance are in `images/`; the release page points at the same tag:
+Release `v8-sft1200-25.12`. The images in `images/` were built from commit
+`4ca8108` (`git rev-parse v8-sft1200-25.12^`); the tagged commit itself only
+adds the images, this documentation, the matching `-O2` config seed and the
+consistency guards. Both images and the build provenance are in `images/`;
+the release page points at the same tag:
 
-https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v7-sft1200-25.12
-
-Updated in place on 2026-12-13: the same release/tag now carries a rebuild made
-at `3d4d1aa` (`version.buildinfo` = `r0-3d4d1aa`) whose image default enables
-the HNAT hardware offload (`firewall.@defaults[0].flow_offloading_hw=1`) next
-to the software flowtable. Nothing else changed between the two builds. The
-tag `v7-sft1200-25.12` was re-pointed at the release commit of that rebuild, so
-`raw/tag/...` and the release assets serve the new bytes; use `raw/commit/<sha>`
-if you need the first v7 build pinned.
+https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v8-sft1200-25.12
 
 - sysupgrade.tar (from a running OpenWrt):
-  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
+  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v8-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
 - factory.img (U-Boot recovery only):
-  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v7-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
+  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v8-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-factory.img
 - checksums and provenance:
-  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v7-sft1200-25.12/images/SHA256SUMS
+  https://codeberg.org/kjansik/openwrt-for-sft1200/raw/tag/v8-sft1200-25.12/images/SHA256SUMS
   (`*.manifest`, `config.buildinfo`, `feeds.buildinfo`, `version.buildinfo`
   are published next to the images)
 
 For a frozen link that never moves even if the tag is ever re-pointed, swap
-`tag/v7-sft1200-25.12` for `commit/<sha>`, using the full SHA that
-`git rev-parse v7-sft1200-25.12` prints: `raw/commit/<sha>/...` returns the
+`tag/v8-sft1200-25.12` for `commit/<sha>`, using the full SHA that
+`git rev-parse v8-sft1200-25.12` prints: `raw/commit/<sha>/...` returns the
 same bytes.
 
 v2 shipped neither `luci-base` nor `uhttpd` because the LuCI feed was missing
@@ -73,6 +66,21 @@ endian. 2.4 GHz now defaults to HT40 + noscan (144 -> 300 Mbit/s PHY), and the
 first-boot script only touches a radio whose generated default network is
 still in place.
 
+v8 adds the Wi-Fi forwarding work. HNAT now offloads routed IPv4 TCP/UDP flows
+to and from Wi-Fi clients, and offloaded frames for a Wi-Fi client are sent
+straight to the radio netdev instead of being dropped by the bridge VLAN
+tagger when no LAN cable is present (`80d1036`, `4856816`). Packet steering
+puts eth0 RX on the Wi-Fi CPU and restores the masks when a wifi reload
+recreates the AP netdevs (`59c74c0`, from scada extras `418e42d`, `8720185`);
+the stmmac RX path asks for 192 extra bytes of headroom so the zero-copy
+siwifi path no longer copies every frame again (`1caa4ac`, adapted from scada
+extras `c988ba8`); and the kernel is built with `-O2` by default for
+sf19a2890 (`4ca8108`, from scada extras `613b381`). No CPU overclock and no
+kernel bump (still 6.12.112) are included. In local tests on the final build,
+5 GHz VHT80 throughput rose from 159-214 to 274-327 Mbit/s down and from 105
+to 142 Mbit/s upload; 2.4 GHz HT40 reached 143-145 Mbit/s down and 109 Mbit/s
+upload.
+
 Verify before flashing: download the two images, the four provenance files and
 `images/SHA256SUMS` from the same ref, put them in one directory and run
 `sha256sum -c SHA256SUMS` there. That in-repository file (six lines) is the
@@ -90,24 +98,20 @@ hashes (squashfs timestamps), so compare `*.manifest`, `config.buildinfo`,
 ### What the released image says about itself
 
 `/etc/openwrt_release` inside the published rootfs reports
-`DISTRIB_REVISION='r0-3d4d1aa'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
-r0-3d4d1aa'`, and `images/version.buildinfo` records the same revision.
+`DISTRIB_REVISION='r0-4ca8108'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
+r0-4ca8108'`, and `images/version.buildinfo` records the same revision.
 
-That string does not name the commit the images were built from.
-`scripts/getver.sh` calls `git describe --tags --match 'v*'` and counts commits
-against the upstream branch the tree tracks; the `sync` branch carries local
-commits upstream does not have, so the counter falls back to `r0-` and the
-revision names the merge base `3a85b49` (the v5 release) rather than the tip.
-At build time `git describe` printed `v7-sft1200-25.12`, i.e. the new release
-commit is created after the build, so only `r0-` and the merge base are in the
-string. Only the label is stale, not the contents: the images contain the
-VHT80, flow-offload and HNAT defaults described above, and they were verified
-on hardware (`r0-3d4d1aa` was read back from the flashed device).
+At build time the tree was on the `v8-hnat-wifi` branch at commit `4ca8108`
+with no upstream tracking branch, so `scripts/getver.sh` falls back to `r0-`
+followed by the short hash of HEAD (`r0-4ca8108`). The release commit created
+after the build has `4ca8108` as its parent and adds only the images,
+documentation, config seed and CI guards; the images were verified on hardware
+and `r0-4ca8108` was read back from the flashed device.
 
-So use the provenance files, not the revision string, to identify a release:
-`images/*.manifest`, `config.buildinfo`, `feeds.buildinfo` and
+So use the provenance files, not the revision string alone, to identify a
+release: `images/*.manifest`, `config.buildinfo`, `feeds.buildinfo` and
 `version.buildinfo` come from the build that produced the images, and the tag
-points at a commit whose parent is exactly the source that was built.
+points at a commit whose parent is the source tree that was built.
 
 OpenWrt 25.12 image for the GL-SFT1200, including the driver and script fixes
 needed to use it as a travel router with a working 5 GHz repeater.
@@ -121,7 +125,9 @@ needed to use it as a travel router with a working 5 GHz repeater.
 - `sync` is the integration and build branch: upstream `main` plus the patches
   listed further down. The consistency workflow runs on pushes to it and this
   is the branch the images are built from.
-- What you download is a tag (`v4-sft1200-25.12`, ...) rendered from `sync`.
+- `v8-hnat-wifi` is the review branch that carries the v8 Wi-Fi forwarding
+  changes; the release tag is based on its tip (`4ca8108`).
+- What you download is a tag (`v8-sft1200-25.12`, ...) rendered from `sync`.
   The links above use `raw/tag/<tag>`, so they keep serving the same bytes no
   matter what happens to any branch.
 
@@ -218,6 +224,10 @@ which produces the images and the provenance files together as an artifact.
   ACKs
 - DFS/CAC: a radar event no longer deadlocks against stopping the AP, the CAC
   is re-armed on the new channel, so 5 GHz comes back without a wifi reload
+- IPv4 routed Wi-Fi flows offloaded by HNAT (since v8); offloaded frames are
+  delivered directly to the radio netdev
+- Packet steering keeps eth0 RX on the Wi-Fi CPU and restores masks after a
+  wifi reload; stmmac zero-copy RX headroom avoids a second copy in siwifi
 - TUN, WireGuard, OpenVPN, tinc
 - LuCI web interface (uhttpd + luci-base, bootstrap theme)
 
@@ -237,13 +247,17 @@ STA on radio1) with the wired WAN also plugged in.
 | wired 2x2 client, software flow offload only | 123 / 149 Mbit/s |
 | wired 2x2 client, HNAT hardware offload | 421 / 449 / 459 Mbit/s |
 | main router alone (curl) | 129 Mbit/s |
+| **v8**, 5 GHz VHT80 AP, local HTTP, 1 / 3 / 6 flows | **273.6 / 289.3 / 301.5-327.2 Mbit/s** |
+| **v8**, 5 GHz VHT80 upload, 256 MiB | **142.3 Mbit/s** |
+| **v8**, 2.4 GHz HT40 AP, local HTTP, 1 / 3 / 6 flows | **144.0 / 145.4 / 143.2-144.2 Mbit/s** |
+| **v8**, 2.4 GHz HT40 upload, 256 MiB | **109.2 Mbit/s** |
 
 The rows before the flowtable are what identified the bottleneck. The link was
 fine: WAN 1 Gbit/s full duplex, 0 % loss, RTT 3.8 ms, MTU 1500, no shaping and
 no nft limits on the main router, CPU ~90 % idle during transfers. The cost was
 the forward path through conntrack, which the firewall flowtable removes.
 
-Software offload was not the end of it: a wired 2x2 client still stopped at
+Before v8, software offload was not the end of it: a wired 2x2 client still stopped at
 123/149 Mbit/s, and so did both radios, which is why 5 GHz and 2.4 GHz measured
 the same. The SoC has a NAT engine (HNAT) between the GMAC and its DMA engine;
 `dwmac-sf19a2890-hnat.ko` is built in and initialised on every boot, but it
@@ -256,25 +270,32 @@ is what the image enables now; the software flowtable stays as the fallback for
 everything HNAT cannot take.
 
 HNAT covers IPv4 TCP/UDP NAPT only — no IPv6, no plain bridging — and it
-happens to need the `gsw1xx-8021q` DSA tagging this target uses. It also only
-takes flows that enter and leave through the switch ports: anything forwarded
-to or from `phy1-ap0` / `phy0-ap0` stays on the software path (measured, see
-the Wi-Fi row above). Router-local traffic does not use the forward hook, so
-downloading to the router itself is unaffected.
+happens to need the `gsw1xx-8021q` DSA tagging this target uses. Since v8 it
+also offloads routed IPv4 TCP/UDP flows to and from Wi-Fi clients: an ingress
+hook hands frames from Wi-Fi clients to the engine, and frames the engine
+returns for a Wi-Fi client are delivered straight to the radio netdev (the
+bridge VLAN tagger would otherwise drop them when no LAN cable is present).
+Router-local traffic does not use the forward hook, so downloading to the
+router itself is unaffected.
 
 The remaining ceiling in the phone rows is the phone, a 1x1 client (433/325
 Mbit/s PHY).
 
-A 2x2 Wi-Fi client (866/866 Mbit/s PHY, -41 dBm) on the AP does **not** gain
-from HNAT: with `flow_offloading_hw=1` the connection is marked `[OFFLOAD]` in
-conntrack and the software flowtable handles it, but the hardware engine stays
-idle (`forward: 0`, `in hw: 0` in `/sys/kernel/debug/sf19a2890-hnat`) — the
-HNAT path is wired switch-port to switch-port only. Measured through the AP
-with that client: 19.4 MB/s (155 Mbit/s) for a 100 MB transfer, 13.4 MB/s
-(107 Mbit/s) sustained over 1 GB, while cpu0 sat at **100 % softirq** and the
-other cores idled. The Wi-Fi forward path is therefore single-core-bound in
-software; expect roughly 110-160 Mbit/s per flow over the radios regardless of
-the offload setting, and 420-460 Mbit/s only for wired clients.
+v8 forwarding measurements were taken on 2026-12-14 with Ethernet WAN, a local
+HTTP server behind the main router, and an AX200 2x2 client. On 5 GHz VHT80
+(channel 36, -30/-31 dBm, link 866.7/520 Mbit/s) the previous v8 pre-port
+build (`4856816`) peaked at 159 Mbit/s with one flow, 186 Mbit/s with three
+and 190-214 Mbit/s with six, while cpu0 was pegged by softirq; v8 reaches
+273.6 / 289.3 / 301.5-327.2 Mbit/s down and 142.3 Mbit/s up (256 MiB POST).
+During a six-flow run cpu0 averaged 19.3 % busy (softirq 13.7 %), cpu3 35.9 %
+(softirq 29.5 %, max 87.1 %) and cpu1/2 ~2 %, and `tx copy expand` in the
+driver `trx_stats` fell from 99.8 % of frames to 0-94 frames per ~500k.
+
+On 2.4 GHz HT40 (channel 7, WPA3-Personal H2E, -34/-35 dBm, 300/240-270 Mbit/s
+PHY) v8 reaches 144.0 / 145.4 / 143.2-144.2 Mbit/s down (1 / 3 / 6 flows) and
+109.2 Mbit/s up; CPU stays at 3.7-9.3 % per core. The remaining limiter on
+both bands is Wi-Fi airtime and retries (`mpdu tx retry` +31k-54k per 20 s on
+5 GHz, +43k on 2.4 GHz), not the CPU.
 
 ## Known limitations
 
@@ -439,6 +460,29 @@ wireless defaults in `99_gl-sft1200-wifi`, and the flow offload defaults
   count rx on a STA vif against its AP; keep the A-MSDU subframe header word
   aligned and fix unaligned accesses in the data path.
 
+- target/linux/siflower/files-6.12/drivers/net/ethernet/stmicro/stmmac/dwmac-sf19a2890-hnat.c
+  (v8) hand routed IPv4 Wi-Fi flows to the HNAT engine through an ingress
+  hook, and deliver offloaded frames for Wi-Fi clients straight to the radio
+  netdev instead of letting the bridge VLAN tagger drop them when no LAN
+  cable is present.
+
+- target/linux/siflower/sf19a2890/base-files/usr/libexec/platform/packet-steering.sh,
+  .../etc/hotplug.d/net/20-packet-steering (v8)
+  steer eth0 RX to the Wi-Fi CPU (RPS mask 8) and AP RX to all CPUs, and
+  reapply the masks when a wifi reload recreates the AP netdevs. Ported from
+  scada extras (`418e42d`, `8720185`).
+
+- target/linux/siflower/patches-6.12/040-net-stmmac-let-glue-drivers-ask-for-more-rx-headroom.patch,
+  .../dwmac-sf19a2890.c (v8)
+  let the glue driver request 192 extra bytes of RX headroom so the zero-copy
+  siwifi path no longer copies every frame again (adapted from scada extras
+  `c988ba8`).
+
+- config/Config-kernel.in, configs/sft1200-25.12.config (v8)
+  build the kernel with `-O2` (`KERNEL_CC_OPTIMIZE_FOR_PERFORMANCE`) for
+  sf19a2890 (ported from scada extras `613b381`). No CPU overclock is
+  included.
+
 ## Checking a rebuilt image on a device
 
     dmesg | grep 'lb:the value of mode'    # nothing after a 2.4 GHz association
@@ -452,6 +496,8 @@ wireless defaults in `99_gl-sft1200-wifi`, and the flow offload defaults
     uci get firewall.@defaults[0].flow_offloading_hw # 1
     nft list flowtables | grep 'flags offload'      # flowtable is hardware-offloadable
     cat /sys/kernel/debug/sf19a2890-hnat            # in hw: nonzero after a download
+    cat /sys/class/net/eth0/queues/rx-0/rps_cpus    # 8: eth0 RX steered to the Wi-Fi CPU
+    grep 'tx copy expand' /sys/kernel/debug/ieee80211/phy1/siwifi/trx_stats # stays near zero
     iw dev phy1-ap0 station dump | grep 'tx bitrate'  # real rate, not 1.0 Mbit/s
 
 For the DHCP path, follow the uplink coming up:
