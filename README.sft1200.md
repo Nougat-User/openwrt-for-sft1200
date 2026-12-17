@@ -5,10 +5,19 @@
 ## Download
 
 Release `v8-sft1200-25.12`. The images in `images/` were built from commit
-`4ca8108` (`git rev-parse v8-sft1200-25.12^`); the tagged commit itself only
-adds the images, this documentation, the matching `-O2` config seed and the
-consistency guards. Both images and the build provenance are in `images/`;
-the release page points at the same tag:
+`1c1cc8d` (`git rev-parse v8-sft1200-25.12^`); the tagged commit itself adds
+only the images, this documentation and the build provenance. Both images and
+the build provenance are in `images/`; the release page points at the same tag:
+
+> **V8 rebuild note (2026-12-17):** V8 number and features are unchanged. The
+> published images were rebuilt from `1c1cc8d` (PR #3 on top of the v8 release
+> commit `2101b5d`, whose parent is the original v8 build commit `4ca8108`).
+> PR #3 drops `small_flash` for sf19a2890, which enables dropbear Ed25519
+> keys, the `sntrup761x25519-sha512` KEX and FIDO/sk Ed25519 support. No other
+> v8 code or config changed. The original upload reported `r0-4ca8108`; this
+> rebuild reports `r0-1c1cc8d`. Verified on the Opal with sysupgrade preserving
+> config: dropbear created its Ed25519 host key and `dropbearkey -t ed25519`
+> works.
 
 https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v8-sft1200-25.12
 
@@ -98,15 +107,17 @@ hashes (squashfs timestamps), so compare `*.manifest`, `config.buildinfo`,
 ### What the released image says about itself
 
 `/etc/openwrt_release` inside the published rootfs reports
-`DISTRIB_REVISION='r0-4ca8108'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
-r0-4ca8108'`, and `images/version.buildinfo` records the same revision.
+`DISTRIB_REVISION='r0-1c1cc8d'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
+r0-1c1cc8d'`, and `images/version.buildinfo` records the same revision.
 
-At build time the tree was on the `v8-hnat-wifi` branch at commit `4ca8108`
-with no upstream tracking branch, so `scripts/getver.sh` falls back to `r0-`
-followed by the short hash of HEAD (`r0-4ca8108`). The release commit created
-after the build has `4ca8108` as its parent and adds only the images,
-documentation, config seed and CI guards; the images were verified on hardware
-and `r0-4ca8108` was read back from the flashed device.
+At build time the tree was on `sync` at commit `1c1cc8d` (PR #3 on top of the
+v8 release commit `2101b5d`, whose parent is the original v8 build commit
+`4ca8108`), so `scripts/getver.sh` records the short hash of HEAD as
+`r0-1c1cc8d`. The release commit created after the build has `1c1cc8d` as its
+parent and adds only the images, this documentation and the build provenance;
+the images were verified on hardware (sysupgrade preserving config) and
+`r0-1c1cc8d` was read back from the flashed device. The first v8 upload was
+built from `4ca8108` and reported `r0-4ca8108`.
 
 So use the provenance files, not the revision string alone, to identify a
 release: `images/*.manifest`, `config.buildinfo`, `feeds.buildinfo` and
@@ -126,7 +137,8 @@ needed to use it as a travel router with a working 5 GHz repeater.
   listed further down. The consistency workflow runs on pushes to it and this
   is the branch the images are built from.
 - `v8-hnat-wifi` is the review branch that carries the v8 Wi-Fi forwarding
-  changes; the release tag is based on its tip (`4ca8108`).
+  changes; the original v8 build was its tip (`4ca8108`). The current v8
+  rebuild is `sync` at `1c1cc8d`, that tree plus PR #3 (dropbear Ed25519).
 - What you download is a tag (`v8-sft1200-25.12`, ...) rendered from `sync`.
   The links above use `raw/tag/<tag>`, so they keep serving the same bytes no
   matter what happens to any branch.
