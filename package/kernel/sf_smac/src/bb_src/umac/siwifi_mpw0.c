@@ -4,7 +4,6 @@
 #include <linux/interrupt.h>
 #include <linux/firmware.h>
 #include <linux/of_net.h>
-#include <linux/mtd/mtd.h>
 #include <linux/clk.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
