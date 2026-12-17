@@ -80,20 +80,20 @@
 };
 
 &wlan_rf {
-	/* XO calibration ("XO"/"V2".."V4" tagged) at factory + 0x800 */
-	mtd-rf-cali-config = <&factory 0x800>;
+	nvmem-cells = <&calibration_factory_800>;
+	nvmem-cell-names = "calibration";
 	status = "okay";
 };
 
 &wlan_lb {
-	nvmem-cells = <&macaddr_factory_0>;
-	nvmem-cell-names = "mac-address";
+	nvmem-cells = <&macaddr_factory_0>, <&calibration_factory_800>;
+	nvmem-cell-names = "mac-address", "calibration";
 	status = "okay";
 };
 
 &wlan_hb {
-	nvmem-cells = <&macaddr_factory_0>;
-	nvmem-cell-names = "mac-address";
+	nvmem-cells = <&macaddr_factory_0>, <&calibration_factory_800>;
+	nvmem-cell-names = "mac-address", "calibration";
 	status = "okay";
 };
 
@@ -154,6 +154,10 @@
 
 					rgmii_delay_factory_b2: rgmii-delay@b2 {
 						reg = <0xb2 0x4>;
+					};
+
+					calibration_factory_800: calibration@800 {
+						reg = <0x800 0xd36>;
 					};
 				};
 			};

@@ -5,27 +5,27 @@
 #define XO_CONFIG_SIZE 2
 #define WIFI_INFO_SIZE 2046
 #define WIFI_INFO_SIZE_V4 3380
-#include <linux/mtd/mtd.h>
+#include <linux/nvmem-consumer.h>
 
-/* read the calibration block straight from the factory partition */
-static int sf_wifi_read_factory_mtd(unsigned char *buf, size_t len)
+static int sf_wifi_read_factory_cal(struct device *dev, unsigned char *buf, size_t len)
 {
-	struct mtd_info *mtd;
-	size_t retlen;
-	int ret;
+	struct nvmem_cell *cell;
+	size_t cell_len;
+	void *data;
 
-	mtd = get_mtd_device_nm("factory");
-	if (IS_ERR(mtd))
-		return PTR_ERR(mtd);
+	cell = nvmem_cell_get(dev, "calibration");
+	if (IS_ERR(cell))
+		return PTR_ERR(cell);
 
-	ret = mtd_read(mtd, 0, len, &retlen, buf);
-	put_mtd_device(mtd);
-	if (ret == -EUCLEAN)
-		ret = 0;
-	if (!ret && retlen != len)
-		ret = -EIO;
+	data = nvmem_cell_read(cell, &cell_len);
+	nvmem_cell_put(cell);
+	if (IS_ERR(data))
+		return PTR_ERR(data);
 
-	return ret;
+	memcpy(buf, data, min(len, cell_len));
+	kfree(data);
+
+	return 0;
 }
 #include "siwifi_mem.h"
 static int sf_wifi_init_normal_txpower_list(
@@ -248,7 +248,8 @@ int sf_wifi_init_wifi_factory_info(struct siwifi_hw *siwifi_hw)
  else{
  }
     factory_info->version = 0;
-    if (!sf_wifi_read_factory_mtd(txpower_table_value, size_calitable)) {
+    if (!sf_wifi_read_factory_cal(siwifi_hw->dev, txpower_table_value + 2048,
+                                  size_calitable - 2048)) {
         factory_info->version = sf_wifi_check_calibration_table_available((char *)&txpower_table_value[2048]);
         if (factory_info->version) {
             printk("txpower calibration table use factory partition\n");

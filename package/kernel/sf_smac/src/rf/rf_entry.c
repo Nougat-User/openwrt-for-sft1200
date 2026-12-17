@@ -8,7 +8,7 @@
 #include <linux/platform_device.h>
 #include <linux/firmware.h>
 #include <linux/of_net.h>
-#include <linux/mtd/mtd.h>
+#include <linux/nvmem-consumer.h>
 #include <linux/of_gpio.h>
 #include <linux/gpio.h>
 #include <linux/thermal.h>
@@ -690,52 +690,25 @@ int sf_wifi_rf_get_feature(int8_t band_type)
     return feature;
 }
 EXPORT_SYMBOL_GPL(sf_wifi_rf_get_feature);
-static uint16_t sf_wifi_rf_cali_config_get_mtd(struct platform_device *pdev)
-{
-    uint16_t value = 0;
-    struct device_node *mtd_np = NULL;
-    struct mtd_info *mtd;
-    size_t retlen;
-    int size;
-    const char *part;
-    const __be32 *list;
-    unsigned char ret[5] = {0};
-    phandle phandle;
-    list = of_get_property(pdev->dev.of_node, "mtd-rf-cali-config", &size);
-    if (!list || (size != (2 * sizeof(*list)))) {
-        printk("error! size %d, %d\n", size, sizeof(*list));
-        return 0;
-    }
-    phandle = be32_to_cpup(list++);
-    if (phandle)
-        mtd_np = of_find_node_by_phandle(phandle);
-    if (!mtd_np)
-        return 0;
-    part = of_get_property(mtd_np, "label", NULL);
-    if (!part)
-        part = mtd_np->name;
-    mtd = get_mtd_device_nm(part);
-    if (IS_ERR(mtd))
-        return 0;
-    if (mtd_read(mtd, be32_to_cpup(list), 4, &retlen, (u_char *)ret)) {
-        printk("get config from mtd error\n");
-        put_mtd_device(mtd);
-        return 0;
-    }
-    if ((ret[0] == 'X' && ret[1] == 'O') || ((ret[0] == 'V') && (ret[1] == '2' || ret[1] =='3' || ret[1]=='4'))) {
-        /* little endian */
-        value = ret[2] | (ret[3] << 8);
-    } else
-        printk("Do not find XO cali value in flash,mark is %c%c\n", ret[0], ret[1]);
-    put_mtd_device(mtd);
-    return value;
-}
 static int sf_wifi_rf_cali_config_get(struct platform_device *pdev,struct rf_pl_context *priv)
 {
-    uint16_t value = 0;
-    value = sf_wifi_rf_cali_config_get_mtd(pdev);
-    printk("XO config value : %x\n", value);
-    priv->xo_config = value;
+    struct nvmem_cell *cell;
+    unsigned char *buf;
+    size_t len;
+    priv->xo_config = 0;
+    cell = nvmem_cell_get(&pdev->dev, "calibration");
+    if (IS_ERR(cell))
+        return PTR_ERR(cell);
+    buf = nvmem_cell_read(cell, &len);
+    nvmem_cell_put(cell);
+    if (IS_ERR(buf))
+        return PTR_ERR(buf);
+    if (len >= 4 && ((buf[0] == 'X' && buf[1] == 'O') || (buf[0] == 'V' && buf[1] >= '2' && buf[1] <= '4')))
+        priv->xo_config = buf[2] | (buf[3] << 8); /* little endian */
+    else
+        dev_warn(&pdev->dev, "no XO value in calibration data\n");
+    kfree(buf);
+    dev_info(&pdev->dev, "XO config value : %x\n", priv->xo_config);
     return 0;
 }
 int sf_wifi_rf_bb_register(int8_t band_type, int (*callback)(void *data, uint32_t event, uint32_t flags, void *parameter), void *data)
