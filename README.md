@@ -16,12 +16,20 @@
 
 ## Download — release `v8-sft1200-25.12`
 
-Built from source commit `4ca8108` (the release commit only adds the images and
-the documentation). This release adds Wi-Fi forwarding through HNAT, packet
-steering of eth0 RX to the Wi-Fi CPU and a kernel built with `-O2`;
-`images/version.buildinfo` records `r0-4ca8108`. Provenance — `*.manifest`,
-`config.buildinfo`, `feeds.buildinfo`, `version.buildinfo`, `SHA256SUMS` —
-sits next to the images.
+Built from source commit `1c1cc8d` (PR #3 on top of the v8 release commit
+`2101b5d`, whose parent is the original v8 build commit `4ca8108`; the release
+commit only adds the images and the documentation). This release adds Wi-Fi
+forwarding through HNAT, packet steering of eth0 RX to the Wi-Fi CPU and a
+kernel built with `-O2`; `images/version.buildinfo` records `r0-1c1cc8d`.
+Provenance — `*.manifest`, `config.buildinfo`, `feeds.buildinfo`,
+`version.buildinfo`, `SHA256SUMS` — sits next to the images.
+
+> **V8 rebuild note (2026-12-17):** V8 number, name, features and measurements
+> are unchanged. The assets were rebuilt from `1c1cc8d`, which drops
+> `small_flash` for sf19a2890 and so enables dropbear Ed25519 keys,
+> `sntrup761x25519-sha512` and FIDO/sk Ed25519 support. No other v8 code or
+> config changed. The first v8 upload reported `r0-4ca8108`; this rebuild
+> reports `r0-1c1cc8d`.
 
 - sysupgrade.tar (from a running OpenWrt):
   https://raw.githubusercontent.com/kjansik/openwrt-for-sft1200/v8-sft1200-25.12/images/openwrt-siflower-sf19a2890-glinet_gl-sft1200-squashfs-sysupgrade.tar
