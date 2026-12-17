@@ -1,9 +1,6 @@
 #ifndef _SIWIFI_FACTORY_INFO_H_
 #define _SIWIFI_FACTORY_INFO_H_ 
 #include "siwifi_defs.h"
-#ifdef CONFIG_SFAX8_FACTORY_READ
-#include <sfax8_factory_read.h>
-#endif
 #define LB_ONE_CHAN_GAIN_NUM 28
 #define HB_ONE_CHAN_GAIN_NUM 53
 #define LB_CHANNEL_COUNT 13

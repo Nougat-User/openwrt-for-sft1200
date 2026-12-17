@@ -9,9 +9,6 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/reset.h>
-#ifdef CONFIG_SFAX8_FACTORY_READ
-#include <sfax8_factory_read.h>
-#endif
 #ifdef CONFIG_SF16A18_WIFI_RF
 #include "rf_pl_ref.h"
 #endif

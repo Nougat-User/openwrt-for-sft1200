@@ -9,9 +9,6 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/timer.h>
-#ifdef CONFIG_SFAX8_FACTORY_READ
-#include <sfax8_factory_read.h>
-#endif
 #include "siwifi_defs.h"
 #include "siwifi_mpw0.h"
 #include "siwifi_msg_tx.h"
@@ -4009,15 +4006,7 @@ int siwifi_cfg80211_init(struct siwifi_plat *siwifi_plat, void **platform_data)
         wiphy_err(wiphy, "siwifi_parse_configfile failed\n");
         goto err_config;
     }
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    if (!sf_get_value_from_factory(
-                ((1 << siwifi_hw->mod_params->is_hb) == LB_MODULE) ? READ_WIFI_LB_MAC_ADDRESS : READ_WIFI_HB_MAC_ADDRESS,
-                init_conf.mac_addr, 6)) {
-        printk("get wifi address from factory\n");
-    } else if (eth_platform_get_mac_address(siwifi_hw->dev, init_conf.mac_addr) >= 0) {
-#else
     if (eth_platform_get_mac_address(siwifi_hw->dev, init_conf.mac_addr) >= 0) {
-#endif
         inc_sf_mac_addr(&init_conf.mac_addr[0], (((1 << siwifi_hw->mod_params->is_hb) == LB_MODULE) ? 2 : 6));
     } else {
         eth_random_addr(init_conf.mac_addr);
