@@ -1,6 +1,5 @@
 #include <linux/errno.h>
 #include <linux/wireless.h>
-#include <linux/mtd/mtd.h>
 #include <net/mac80211.h>
 #include <net/cfg80211.h>
 #include "siwifi_msg_tx.h"
@@ -1226,231 +1225,6 @@ DONE:
     siwifi_ioctl_response_to_user(cfg, iwr, status);
     return status;
 }
-static int siwifi_ioctl_do_read_from_mtd(struct siwifi_hw *siwifi_hw, struct siwifi_ioctl_cfg *cfg,struct iwreq *iwr){
-    int status = SIWIFI_IOCTL_RET_SUCCESS;
-    int xo_config_offset = 2048;
-    unsigned char *buf = NULL;
-    struct mtd_info *mtd = NULL;
-    const char part[] = "factory";
-    int retlen = 0;
-    int length = cfg->length;
-#ifdef DEBUG_PRINTK
-    printk("%s\n", __func__);
-#endif
-    printk("enter the read from mtd\r\n");
-    if (!siwifi_hw->ate_env.ate_start) {
-        printk("ate not started!\n");
-        status = SIWIFI_IOCTL_RET_FAILURE;
-        goto DONE;
-    }
-    mtd = get_mtd_device_nm(part);
-    if (IS_ERR(mtd))
-        return PTR_ERR(mtd);
-    buf = siwifi_kmalloc(mtd->erasesize, GFP_KERNEL);
-    if (!buf)
-        return -ENOMEM;
-    mtd_read(mtd, 0, mtd->erasesize, &retlen, buf);
-    memcpy(&cfg->data[0],&buf[xo_config_offset],length);
-    printk("memcpy end\n");
-DONE:
-    siwifi_ioctl_response_to_user(cfg, iwr, status);
-    put_mtd_device(mtd);
-    siwifi_kfree(buf);
-    return status;
-}
-static int siwifi_ioctl_do_save_data_to_mtd(struct siwifi_hw *siwifi_hw,
-        struct siwifi_ioctl_cfg *cfg,
-        struct iwreq *iwr)
-{
-    int status = SIWIFI_IOCTL_RET_SUCCESS;
-    unsigned char *buf = NULL;
-    struct erase_info ei;
-    struct mtd_info *mtd = NULL;
-    const char part[] = "factory";
-    uint32_t offset = 0;
-    uint16_t length = cfg->length;
-    char p_offset[4] = "0000";
-    char *p_data = (char *)(&cfg->data[4]);
-    size_t retlen;
-#ifdef DEBUG_PRINTK
-    printk("%s\n", __func__);
-#endif
-    if (!siwifi_hw->ate_env.ate_start) {
-        printk("ate not started!\n");
-        siwifi_ioctl_response_to_user(cfg, iwr, SIWIFI_IOCTL_RET_FAILURE);
-        return SIWIFI_IOCTL_RET_FAILURE;
-    }
-    mtd = get_mtd_device_nm(part);
-    if (IS_ERR(mtd))
-        return PTR_ERR(mtd);
-    buf = siwifi_kmalloc(mtd->erasesize, GFP_KERNEL);
-    if (!buf)
-        return -ENOMEM;
-    mtd_read(mtd, 0, mtd->erasesize, &retlen, buf);
-    ei.addr = 0;
-    ei.len = mtd->erasesize;
-    mtd_erase(mtd, &ei);
-    memcpy(p_offset,(&cfg->data[0]),4);
-    offset = siwifi_char_to_int(&p_offset[0]);
-    printk("in ioctl offset is %d,data's length is %d data is %d\n",offset,length,cfg->data[4]);
-    memcpy(&buf[offset],p_data,length);
-    if (mtd_write(mtd, 0, mtd->erasesize, &retlen, buf)) {
-        printk("get config from mtd error\n");
-        status = SIWIFI_IOCTL_RET_FAILURE;
-    }
-    put_mtd_device(mtd);
-    siwifi_kfree(buf);
-    siwifi_ioctl_response_to_user(cfg, iwr, status);
-    return status;
-}
-static int _siwifi_ioctl_do_get_factory_power(struct siwifi_hw *siwifi_hw, struct siwifi_ioctl_cfg *cfg, struct iwreq *iwr)
-{
-    char *tmp_data = (char *)(&cfg->data[0]);
-    int channel, mode, rate, bw, gain_mode, ant;
-    int power;
-    char part[] = "factory";
-    struct mtd_info *mtd;
-    unsigned char *buf = NULL;
-    int tmp_power = 0;
-    int retlen;
-    int offset = 0;
-    sscanf(tmp_data, "%d %d %d %d %d %d", &channel, &bw, &mode, &rate, &gain_mode, &ant);
-    if (channel < 3000) {
-        offset = (channel - 2412) / 5 * 28;
-        switch (mode) {
-            case 0:
-                offset += rate;
-                break;
-            case 2:
-                if (bw == 1)
-                    offset += 12 + rate;
-                else
-                    offset += 20 + rate;
-                break;
-        }
-    } else {
-        switch (channel) {
-            case 5180:
-                offset = 364 + 53 * 0;
-                break;
-            case 5200:
-                offset = 364 + 53 * 1;
-                break;
-            case 5220:
-                offset = 364 + 53 * 2;
-                break;
-            case 5240:
-                offset = 364 + 53 * 3;
-                break;
-            case 5260:
-                offset = 364 + 53 * 4;
-                break;
-            case 5280:
-                offset = 364 + 53 * 5;
-                break;
-            case 5300:
-                offset = 364 + 53 * 6;
-                break;
-            case 5320:
-                offset = 364 + 53 * 7;
-                break;
-            case 5500:
-                offset = 364 + 53 * 8;
-                break;
-            case 5520:
-                offset = 364 + 53 * 9;
-                break;
-            case 5540:
-                offset = 364 + 53 * 10;
-                break;
-            case 5560:
-                offset = 364 + 53 * 11;
-                break;
-            case 5580:
-                offset = 364 + 53 * 12;
-                break;
-            case 5600:
-                offset = 364 + 53 * 13;
-                break;
-            case 5620:
-                offset = 364 + 53 * 14;
-                break;
-            case 5640:
-                offset = 364 + 53 * 15;
-                break;
-            case 5660:
-                offset = 364 + 53 * 16;
-                break;
-            case 5680:
-                offset = 364 + 53 * 17;
-                break;
-            case 5700:
-                offset = 364 + 53 * 18;
-                break;
-            case 5720:
-                offset = 364 + 53 * 19;
-                break;
-            case 5745:
-                offset = 364 + 53 * 20;
-                break;
-            case 5765:
-                offset = 364 + 53 * 21;
-                break;
-            case 5785:
-                offset = 364 + 53 * 22;
-                break;
-            case 5805:
-                offset = 364 + 53 * 23;
-                break;
-            case 5825:
-                offset = 364 + 53 * 24;
-                break;
-        }
-        switch (mode) {
-            case 0:
-                offset += rate;
-                break;
-            case 2:
-                if (bw == 1)
-                    offset += 8 + rate;
-                else
-                    offset += 16 + rate;
-                break;
-            case 4:
-                if (bw == 1)
-                    offset += 24 + rate;
-                else if (bw == 2)
-                    offset += 33 + rate;
-                else
-                    offset += 43 + rate;
-                break;
-        }
-    }
-    if (ant == 1) {
-        offset += 2052;
-    }
-    else if (ant == 2) {
-        offset += 3741;
-    }
-    mtd = get_mtd_device_nm(part);
-    if (IS_ERR(mtd))
-        return PTR_ERR(mtd);
-    buf = siwifi_kmalloc(mtd->erasesize, GFP_KERNEL);
-    if (!buf)
-        return -ENOMEM;
-    mtd_read(mtd, 0, mtd->erasesize, &retlen, buf);
-    power = buf[offset];
-    put_mtd_device(mtd);
-    siwifi_kfree(buf);
-    tmp_power = power;
-    printk("power in ioctl is %d\r\n", tmp_power);
-    iwr->u.data.length = sizeof(power);
-    if (copy_to_user(iwr->u.data.pointer, &tmp_power, 4)) {
-        printk("return power fail\r\n");
-        return -1;
-    }
-    return 0;
-}
 static int siwifi_ioctl_do_get_factory_power(struct siwifi_hw *siwifi_hw, struct siwifi_ioctl_cfg *cfg, struct iwreq *iwr)
 {
     char *tmp_data = (char *)(&cfg->data[0]);
@@ -1463,8 +1237,7 @@ static int siwifi_ioctl_do_get_factory_power(struct siwifi_hw *siwifi_hw, struct
     sscanf(tmp_data, "%d %d %d %d %d %d", &channel, &bw, &mode, &rate, &gain_mode, &ant);
     printk("channel:%d, bw:%d, mode:%d, rate:%d, gain_mode:%d, ant:%d\r\n", channel, bw, mode, rate, gain_mode, ant);
     if(gain_mode != 1 && gain_mode != 2 && gain_mode !=3) {
-        _siwifi_ioctl_do_get_factory_power(siwifi_hw,cfg,iwr);
-        return 0;
+        return -EINVAL;
     }else{
         if (channel < 3000) {
             offset = (channel - 2412) / 5 * 28;
@@ -1550,40 +1323,6 @@ static int siwifi_ioctl_do_get_factory_power(struct siwifi_hw *siwifi_hw, struct
             printk("return power fail\r\n");
             return -1;
         }
-    }
-    return 0;
-}
-static int siwifi_ioctl_do_get_data_from_factory(struct siwifi_hw *siwifi_hw, struct siwifi_ioctl_cfg *cfg, struct iwreq *iwr)
-{
-    char part[] = "factory";
-    struct mtd_info *mtd;
-    unsigned char *buf = NULL;
-    int data = 0;
-    int retlen;
- int i = 0;
-    uint32_t offset = 0;
-    char p_offset[4] = "0000";
-    memcpy(p_offset,(&cfg->data[0]),4);
- for(i = 0; i < 4; i ++) {
-  if(p_offset[i] >= '0' && p_offset[i] <= '9') {
-   offset = offset * 10 + (p_offset[i] - '0');
-  }
- }
- if(offset < 0) {
-  printk("get data faile\r\n");
-  return -1;
- }
-    mtd = get_mtd_device_nm(part);
-    if (IS_ERR(mtd))
-        return PTR_ERR(mtd);
-    buf = siwifi_kmalloc(mtd->erasesize, GFP_KERNEL);
-    mtd_read(mtd, 0, mtd->erasesize, &retlen, buf);
-    data = buf[offset];
-    put_mtd_device(mtd);
-    siwifi_kfree(buf);
-    if (copy_to_user(iwr->u.data.pointer, &data, 4)) {
-        printk("return data fail\r\n");
-        return -1;
     }
     return 0;
 }
@@ -1965,104 +1704,6 @@ static int siwifi_ioctl_do_set_seq_ctrl(struct siwifi_hw *siwifi_hw,
     printk("%s: == ate_env.conf.machdr.seqc = 0x%x\n", __func__, siwifi_hw->ate_env.conf.machdr.seqc);
 #endif
 DONE:
-    return status;
-}
-static int siwifi_ioctl_do_save_to_mtd(struct siwifi_hw *siwifi_hw,
-        struct siwifi_ioctl_cfg *cfg,
-        struct iwreq *iwr)
-{
-    int status = SIWIFI_IOCTL_RET_SUCCESS;
-    int save_xo = 1;
-    int from = 2048 + 2;
-    int xo_config_offset = 2048;
-    unsigned char *buf = NULL;
-    unsigned char data[4] = {0};
-    struct erase_info ei;
-    struct mtd_info *mtd = NULL;
-    const char part[] = "factory";
-    size_t retlen;
-    uint8_t value_1 = 0;
-    uint8_t value_2 = 0;
-    uint8_t size = 0;
-    uint8_t offset = 0;
-    char *tmp_data = (char *)(&cfg->data[2]);
-    char *tmp_datapower = (char *)(&cfg->data[1]);
-#ifdef DEBUG_PRINTK
-    printk("%s\n", __func__);
-#endif
-    if (!siwifi_hw->ate_env.ate_start) {
-        printk("ate not started!\n");
-        siwifi_ioctl_response_to_user(cfg, iwr, SIWIFI_IOCTL_RET_FAILURE);
-        return SIWIFI_IOCTL_RET_FAILURE;
-    }
-    if (cfg->data[0] == '1') {
-        if (tmp_datapower[0] == '0') {
-            memcpy(data, &tmp_datapower[1], 1);
-        } else {
-            memcpy(data, &tmp_datapower[0], 2);
-        }
-        data[3] = '\0';
-        if (kstrtou8(data, 10, &value_2))
-            printk("[%d]kstrtou8 error\n", __LINE__);
-        save_xo = 0;
-        if (kstrtoint(&tmp_datapower[3], 10, &from))
-            printk("[%d]kstrtoint error\n", __LINE__);
-        printk("from:%d\n", from);
-    } else {
-        size = strlen(cfg->data);
-        if (size == 6)
-            offset = 2;
-        else if (size == 5)
-            offset = 1;
-        else if (size == 4 || size == 3)
-            offset = 0;
-        else {
-            printk("error input data!");
-            siwifi_ioctl_response_to_user(cfg, iwr, SIWIFI_IOCTL_RET_INVALID_DATA);
-            return SIWIFI_IOCTL_RET_INVALID_DATA;
-        }
-        if (size > 4) {
-            memcpy(data, tmp_data, offset);
-            data[offset] = '\0';
-            if (kstrtou8(data, 16, &value_1))
-                printk("[%d]kstrtou8 error\n", __LINE__);
-        } else {
-            value_1 = 0;
-        }
-        memcpy(data, &tmp_data[offset], 2);
-        data[2] = '\0';
-        if (kstrtou8(data, 16, &value_2))
-            printk("[%d]kstrtou8 error\n", __LINE__);
-    }
-    printk("value_1 is 0x%x,value_2 is 0x%x,size:%d\n", value_1, value_2, size);
-    mtd = get_mtd_device_nm(part);
-    if (IS_ERR(mtd))
-        return PTR_ERR(mtd);
-    buf = siwifi_kmalloc(mtd->erasesize, GFP_KERNEL);
-    if (!buf)
-        return -ENOMEM;
-    mtd_read(mtd, 0, mtd->erasesize, &retlen, buf);
-    ei.addr = 0;
-    ei.len = mtd->erasesize;
-    mtd_erase(mtd, &ei);
-    if (!((buf[xo_config_offset] == 'X' && buf[xo_config_offset + 1] == 'O') || (buf[xo_config_offset] == 'V' && buf[xo_config_offset + 1] == '2')||(buf[xo_config_offset] == 'V' && buf[xo_config_offset + 1] == '3')||(buf[xo_config_offset] == 'V' && buf[xo_config_offset + 1] == '4'))) {
-        buf[xo_config_offset] = 'X';
-        buf[xo_config_offset + 1] = 'O';
-    }
-    if (save_xo){
-        buf[from] = value_1;
-        buf[from+1] = value_2;
-    }
-    if (!save_xo)
-        buf[from] = value_2;
-    printk("from is :%d", from);
-    if (mtd_write(mtd, 0, mtd->erasesize, &retlen, buf)) {
-        printk("get config from mtd error\n");
-        status = SIWIFI_IOCTL_RET_FAILURE;
-    }
-    put_mtd_device(mtd);
-    siwifi_kfree(buf);
-    siwifi_ioctl_response_to_user(cfg, iwr, status);
     return status;
 }
 static int siwifi_ioctl_do_get_info(struct siwifi_hw *siwifi_hw,
@@ -2654,11 +2295,7 @@ static siwifi_ioctl_cmd_handler siwifi_ioctl_cmd_set2[] =
     siwifi_ioctl_do_set_gi,
     siwifi_ioctl_do_set_tx_power,
     siwifi_ioctl_do_get_info,
-    siwifi_ioctl_do_save_to_mtd,
-    siwifi_ioctl_do_set_center_freq1,
-    [11] = siwifi_ioctl_do_read_from_mtd,
-    [12] = siwifi_ioctl_do_save_data_to_mtd,
- [13] = siwifi_ioctl_do_get_data_from_factory,
+    [9] = siwifi_ioctl_do_set_center_freq1,
     [16] = siwifi_ioctl_do_get_factory_power,
 #if 0
     siwifi_ioctl_do_select_antenna,

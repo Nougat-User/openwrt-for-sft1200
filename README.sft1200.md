@@ -5,19 +5,22 @@
 ## Download
 
 Release `v8-sft1200-25.12`. The images in `images/` were built from commit
-`1c1cc8d` (`git rev-parse v8-sft1200-25.12^`); the tagged commit itself adds
+`9d2ddae` (`git rev-parse v8-sft1200-25.12^`); the tagged commit itself adds
 only the images, this documentation and the build provenance. Both images and
 the build provenance are in `images/`; the release page points at the same tag:
 
-> **V8 rebuild note (2026-12-17):** V8 number and features are unchanged. The
-> published images were rebuilt from `1c1cc8d` (PR #3 on top of the v8 release
-> commit `2101b5d`, whose parent is the original v8 build commit `4ca8108`).
-> PR #3 drops `small_flash` for sf19a2890, which enables dropbear Ed25519
-> keys, the `sntrup761x25519-sha512` KEX and FIDO/sk Ed25519 support. No other
-> v8 code or config changed. The original upload reported `r0-4ca8108`; this
-> rebuild reports `r0-1c1cc8d`. Verified on the Opal with sysupgrade preserving
-> config: dropbear created its Ed25519 host key and `dropbearkey -t ed25519`
-> works.
+> **V8 rebuild note (2026-12-19):** V8 number and features are unchanged. The
+> published images were rebuilt from `9d2ddae` (PR #4 on top of the previous
+> rebuild `1c1cc8d`, which carried PR #3). PR #4 moves the Wi-Fi factory
+> calibration reads from direct MTD access to the `calibration@800` nvmem cell
+> in the Opal DTS; it also removes the dead `CONFIG_SFAX8_FACTORY_READ` paths
+> and the unused ATE factory ioctl code, so `sf_smac` no longer touches MTD.
+> No package or config changes: the manifest differs only in `base-files`
+> (`1~1c1cc8d` -> `1~9d2ddae`). The original upload reported `r0-4ca8108`;
+> the previous rebuild reported `r0-1c1cc8d`; this rebuild reports `r0-9d2ddae`.
+> Verified on the Opal with sysupgrade preserving config: calibration loaded
+> from the factory partition (`XO config value : 3`, txpower table from the
+> factory partition), both radios came up and network/SSH worked.
 
 https://codeberg.org/kjansik/openwrt-for-sft1200/releases/tag/v8-sft1200-25.12
 
@@ -107,17 +110,18 @@ hashes (squashfs timestamps), so compare `*.manifest`, `config.buildinfo`,
 ### What the released image says about itself
 
 `/etc/openwrt_release` inside the published rootfs reports
-`DISTRIB_REVISION='r0-1c1cc8d'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
-r0-1c1cc8d'`, and `images/version.buildinfo` records the same revision.
+`DISTRIB_REVISION='r0-9d2ddae'` and `DISTRIB_DESCRIPTION='OpenWrt 25.12-SNAPSHOT
+r0-9d2ddae'`, and `images/version.buildinfo` records the same revision.
 
-At build time the tree was on `sync` at commit `1c1cc8d` (PR #3 on top of the
-v8 release commit `2101b5d`, whose parent is the original v8 build commit
-`4ca8108`), so `scripts/getver.sh` records the short hash of HEAD as
-`r0-1c1cc8d`. The release commit created after the build has `1c1cc8d` as its
-parent and adds only the images, this documentation and the build provenance;
-the images were verified on hardware (sysupgrade preserving config) and
-`r0-1c1cc8d` was read back from the flashed device. The first v8 upload was
-built from `4ca8108` and reported `r0-4ca8108`.
+At build time the tree was on `sync` at commit `9d2ddae` (PR #4 on top of
+`1c1cc8d`, which is PR #3 on top of the v8 release commit `2101b5d`, whose
+parent is the original v8 build commit `4ca8108`), so `scripts/getver.sh`
+records the short hash of HEAD as `r0-9d2ddae`. The release commit created
+after the build has `9d2ddae` as its parent and adds only the images, this
+documentation and the build provenance; the images were verified on hardware
+(sysupgrade preserving config) and `r0-9d2ddae` was read back from the flashed
+device. The first v8 upload was built from `4ca8108` and reported `r0-4ca8108`;
+the previous rebuild was built from `1c1cc8d` and reported `r0-1c1cc8d`.
 
 So use the provenance files, not the revision string alone, to identify a
 release: `images/*.manifest`, `config.buildinfo`, `feeds.buildinfo` and
@@ -138,7 +142,8 @@ needed to use it as a travel router with a working 5 GHz repeater.
   is the branch the images are built from.
 - `v8-hnat-wifi` is the review branch that carries the v8 Wi-Fi forwarding
   changes; the original v8 build was its tip (`4ca8108`). The current v8
-  rebuild is `sync` at `1c1cc8d`, that tree plus PR #3 (dropbear Ed25519).
+  rebuild is `sync` at `9d2ddae`: PR #3 (dropbear Ed25519) plus PR #4
+  (factory calibration through nvmem).
 - What you download is a tag (`v8-sft1200-25.12`, ...) rendered from `sync`.
   The links above use `raw/tag/<tag>`, so they keep serving the same bytes no
   matter what happens to any branch.

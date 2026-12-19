@@ -8,7 +8,7 @@
 #include <linux/platform_device.h>
 #include <linux/firmware.h>
 #include <linux/of_net.h>
-#include <linux/mtd/mtd.h>
+#include <linux/nvmem-consumer.h>
 #include <linux/of_gpio.h>
 #include <linux/gpio.h>
 #include <linux/thermal.h>
@@ -17,9 +17,6 @@
 #include <linux/reset.h>
 #ifdef COOLING_TEMP
 #include <sfax8_thermal.h>
-#endif
-#ifdef CONFIG_SFAX8_FACTORY_READ
-#include <sfax8_factory_read.h>
 #endif
 #ifdef CONFIG_SF16A18_RF_SYSFS_DEBUG
 #include "rf_sysfs.h"
@@ -541,25 +538,10 @@ static int sf_wifi_rf_ex_pa_check(struct platform_device *pdev, struct rf_pl_con
 #ifdef CFG_DUAL_ANTENNA_CALIBRATE
     unsigned int dual_antenna_calibrate = 0;
 #endif
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    char buf[2];
-#endif
     priv->lb_ex_pa_exist = 0;
     priv->hb_ex_pa_exist = 0;
     gpio_num = 0;
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    if (!sf_get_value_from_factory(READ_WIFI_VERSION, buf, WIFI_VERSION_SIZE)){
-        if(((buf[0] == 'V')&& (buf[1] == '3' || buf[1] == '2')) || (buf[0] == 'X' && buf[1] == 'O'))
-            priv->cali_table_version = 1;
-  else
-   priv->cali_table_version = 2;
-    }
-    else{
-        priv->cali_table_version = 2;
-    }
-#else
     priv->cali_table_version = 2;
-#endif
 #ifdef CFG_DUAL_ANTENNA_CALIBRATE
     priv->dual_antenna_calibrate = 0;
     if (of_property_read_u32(pdev->dev.of_node, "dual-antenna-calibrate", &dual_antenna_calibrate)){
@@ -570,10 +552,6 @@ static int sf_wifi_rf_ex_pa_check(struct platform_device *pdev, struct rf_pl_con
     } else {
         printk("dual antenna calibration is off\n");
     }
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    printk("priv->cali_table_version = %d---%c%c dual_antenna_calibrate = %d  \n", priv->cali_table_version, buf[0],
-           buf[1], priv->dual_antenna_calibrate);
-#endif
 #endif
     if (of_property_read_u32(pdev->dev.of_node, "force_expa", &force_expa)) {
         force_expa = 0;
@@ -712,59 +690,25 @@ int sf_wifi_rf_get_feature(int8_t band_type)
     return feature;
 }
 EXPORT_SYMBOL_GPL(sf_wifi_rf_get_feature);
-static uint16_t sf_wifi_rf_cali_config_get_mtd(struct platform_device *pdev)
-{
-    uint16_t value = 0;
-    struct device_node *mtd_np = NULL;
-    struct mtd_info *mtd;
-    size_t retlen;
-    int size;
-    const char *part;
-    const __be32 *list;
-    unsigned char ret[5] = {0};
-    phandle phandle;
-    list = of_get_property(pdev->dev.of_node, "mtd-rf-cali-config", &size);
-    if (!list || (size != (2 * sizeof(*list)))) {
-        printk("error! size %d, %d\n", size, sizeof(*list));
-        return 0;
-    }
-    phandle = be32_to_cpup(list++);
-    if (phandle)
-        mtd_np = of_find_node_by_phandle(phandle);
-    if (!mtd_np)
-        return 0;
-    part = of_get_property(mtd_np, "label", NULL);
-    if (!part)
-        part = mtd_np->name;
-    mtd = get_mtd_device_nm(part);
-    if (IS_ERR(mtd))
-        return 0;
-    if (mtd_read(mtd, be32_to_cpup(list), 4, &retlen, (u_char *)ret)) {
-        printk("get config from mtd error\n");
-        put_mtd_device(mtd);
-        return 0;
-    }
-    if ((ret[0] == 'X' && ret[1] == 'O') || ((ret[0] == 'V') && (ret[1] == '2' || ret[1] =='3' || ret[1]=='4'))) {
-        /* little endian, like sf_get_value_from_factory() returns it */
-        value = ret[2] | (ret[3] << 8);
-    } else
-        printk("Do not find XO cali value in flash,mark is %c%c\n", ret[0], ret[1]);
-    put_mtd_device(mtd);
-    return value;
-}
 static int sf_wifi_rf_cali_config_get(struct platform_device *pdev,struct rf_pl_context *priv)
 {
-    uint16_t value = 0;
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    if (sf_get_value_from_factory(READ_RF_XO_CONFIG, &value, XO_CONFIG_SIZE)) {
-        printk("get XO config from sf_factory_read failed\n");
-#endif
-        value = sf_wifi_rf_cali_config_get_mtd(pdev);
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    }
-#endif
-    printk("XO config value : %x\n", value);
-    priv->xo_config = value;
+    struct nvmem_cell *cell;
+    unsigned char *buf;
+    size_t len;
+    priv->xo_config = 0;
+    cell = nvmem_cell_get(&pdev->dev, "calibration");
+    if (IS_ERR(cell))
+        return PTR_ERR(cell);
+    buf = nvmem_cell_read(cell, &len);
+    nvmem_cell_put(cell);
+    if (IS_ERR(buf))
+        return PTR_ERR(buf);
+    if (len >= 4 && ((buf[0] == 'X' && buf[1] == 'O') || (buf[0] == 'V' && buf[1] >= '2' && buf[1] <= '4')))
+        priv->xo_config = buf[2] | (buf[3] << 8); /* little endian */
+    else
+        dev_warn(&pdev->dev, "no XO value in calibration data\n");
+    kfree(buf);
+    dev_info(&pdev->dev, "XO config value : %x\n", priv->xo_config);
     return 0;
 }
 int sf_wifi_rf_bb_register(int8_t band_type, int (*callback)(void *data, uint32_t event, uint32_t flags, void *parameter), void *data)
@@ -1209,35 +1153,8 @@ static struct sfax8_cooling_device_ops sfax8_rf_thermal_ops = {
 };
 int sf_wifi_set_thermal_state(void)
 {
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    char cool_temp[COOLING_TEMP_SIZE] = "00";
-    int tmp_thermal_state;
-    if (sf_get_value_from_factory(READ_COOLING_TEMP, &cool_temp, COOLING_TEMP_SIZE)){
-        printk("get cooling temp from sf_factory_read failed\n");
-        return -1;
-    }else
-        printk("read cooling temp(0x%x%x) from factory",
-                cool_temp[0], cool_temp[1]);
-    if (cool_temp[0] > 100){
-        printk("factory temp is abnormal!");
-            return 0;
-    }
-    else{
-  if(cool_temp[1]==1)
-  {
-    printk("factory store temp %d below zero ",cool_temp[0]);
-    cool_temp[0] = ~cool_temp[0] - 255;
-    printk("cool_temp[0] is %d",cool_temp[0]);
-  }
-       tmp_thermal_state = (cool_temp[0]+20)/5 +1;
-    }
-    thermal_state = tmp_thermal_state;
-    printk("set thermal_state : %d",thermal_state);
-    return 0;
-#else
-    printk("Can not get cooling temp due to CONFIG_SFAX8_FACTORY_READ is not set\n");
+    printk("cooling temp from factory is not supported\n");
     return -1;
-#endif
 }
 #endif
 int sf_wifi_rf_probe(struct platform_device *pdev)

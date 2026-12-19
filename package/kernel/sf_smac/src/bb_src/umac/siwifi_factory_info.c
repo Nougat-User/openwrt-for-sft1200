@@ -2,35 +2,31 @@
 #include "siwifi_factory_info.h"
 #include "siwifi_lmac_glue.h"
 #include "siwifi_cfgfile.h"
-#ifdef CONFIG_SFAX8_FACTORY_READ
-#include <sfax8_factory_read.h>
-#else
 #define XO_CONFIG_SIZE 2
 #define WIFI_INFO_SIZE 2046
 #define WIFI_INFO_SIZE_V4 3380
-#include <linux/mtd/mtd.h>
+#include <linux/nvmem-consumer.h>
 
-/* read the calibration block straight from the factory partition */
-static int sf_wifi_read_factory_mtd(unsigned char *buf, size_t len)
+static int sf_wifi_read_factory_cal(struct device *dev, unsigned char *buf, size_t len)
 {
-	struct mtd_info *mtd;
-	size_t retlen;
-	int ret;
+	struct nvmem_cell *cell;
+	size_t cell_len;
+	void *data;
 
-	mtd = get_mtd_device_nm("factory");
-	if (IS_ERR(mtd))
-		return PTR_ERR(mtd);
+	cell = nvmem_cell_get(dev, "calibration");
+	if (IS_ERR(cell))
+		return PTR_ERR(cell);
 
-	ret = mtd_read(mtd, 0, len, &retlen, buf);
-	put_mtd_device(mtd);
-	if (ret == -EUCLEAN)
-		ret = 0;
-	if (!ret && retlen != len)
-		ret = -EIO;
+	data = nvmem_cell_read(cell, &cell_len);
+	nvmem_cell_put(cell);
+	if (IS_ERR(data))
+		return PTR_ERR(data);
 
-	return ret;
+	memcpy(buf, data, min(len, cell_len));
+	kfree(data);
+
+	return 0;
 }
-#endif
 #include "siwifi_mem.h"
 static int sf_wifi_init_normal_txpower_list(
                 struct siwifi_factory_info *factory_info,
@@ -197,9 +193,6 @@ int sf_wifi_check_calibration_table_available(char *buf){
 int sf_wifi_init_wifi_factory_info(struct siwifi_hw *siwifi_hw)
 {
     int ret = 0;
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    char buf[WIFI_VERSION_SIZE];
-#endif
     struct mpw0_plat_data *priv =
                     (struct mpw0_plat_data *)&siwifi_hw->plat->priv;
     int lb = priv->band & LB_MODULE;
@@ -254,25 +247,9 @@ int sf_wifi_init_wifi_factory_info(struct siwifi_hw *siwifi_hw)
  }
  else{
  }
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    ret = sf_get_value_from_factory(
-                    READ_WIFI_VERSION, buf, WIFI_VERSION_SIZE);
-    if (ret) {
-        factory_info->version = 0;
-    } else {
-        factory_info->version = sf_wifi_check_calibration_table_available(buf);
-    }
- if (sf_get_value_from_factory(
-                        READ_WIFI_INFO, wifi_info_buf, wifi_info_size)) {
-        printk("can not get READ_LB_MORE_INFO from factory\n");
-        factory_info->version = 0;
-    }else{
-  printk("txpower calibration table use factory info\n");
-  goto read_xo_value;
- }
-#else
     factory_info->version = 0;
-    if (!sf_wifi_read_factory_mtd(txpower_table_value, size_calitable)) {
+    if (!sf_wifi_read_factory_cal(siwifi_hw->dev, txpower_table_value + 2048,
+                                  size_calitable - 2048)) {
         factory_info->version = sf_wifi_check_calibration_table_available((char *)&txpower_table_value[2048]);
         if (factory_info->version) {
             printk("txpower calibration table use factory partition\n");
@@ -281,7 +258,6 @@ int sf_wifi_init_wifi_factory_info(struct siwifi_hw *siwifi_hw)
             goto read_xo_value;
         }
     }
-#endif
  if(factory_info->version == 0){
   if ((phy_tag->flag & RF_EXTERNAL_PA_ENABLE)) {
    fp_read = filp_open(second_txpower_expa_table_file, O_RDONLY , 0);
@@ -308,17 +284,11 @@ int sf_wifi_init_wifi_factory_info(struct siwifi_hw *siwifi_hw)
   }
  }
 read_xo_value:
-#ifndef CONFIG_SFAX8_FACTORY_READ
  /* the calibration table starts with the XO value */
  if (table_has_xo) {
   memcpy(&xo_value, &txpower_table_value[2050], XO_CONFIG_SIZE);
   goto have_xo_value;
  }
-#endif
-#ifdef CONFIG_SFAX8_FACTORY_READ
- if (sf_get_value_from_factory(
-                        READ_RF_XO_CONFIG, &xo_value, XO_CONFIG_SIZE)) {
-#endif
   fp_read = filp_open(second_txpower_table_file, O_RDONLY , 0);
   if(!IS_ERR(fp_read)){
    memset(txpower_table_value, 0, size_calitable);
@@ -336,12 +306,7 @@ read_xo_value:
   else{
    goto err;
   }
-#ifdef CONFIG_SFAX8_FACTORY_READ
-    }
-#endif
-#ifndef CONFIG_SFAX8_FACTORY_READ
 have_xo_value:
-#endif
  factory_info->xo_value = xo_value;
     switch (factory_info->version) {
     case 1:
